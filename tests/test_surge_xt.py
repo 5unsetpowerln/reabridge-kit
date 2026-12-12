@@ -132,6 +132,30 @@ def test_sets_macros(patch):
             patch.set_macro(1, **bad)
 
 
+def test_keeps_characters_xml_does_not_allow(patch):
+    patch.set_macro(1, label="LABEL")
+    data = patch.to_bytes()
+    # Both are in patches Surge XT comes with: a reference to a control character, and Latin-1.
+    for odd in (b"a&#x10;", b"a\xe9"):
+        size = int.from_bytes(data[4:8], "little") + len(odd) - len(b"LABEL")
+        odd_data = data[:4] + size.to_bytes(4, "little") + data[8:].replace(b"LABEL", odd)
+        again = Patch(odd_data)
+        assert again["a_osc1_type"] == "Classic" and again.to_bytes() == odd_data
+
+
+def test_only_carries_patches_of_other_formats(patch, tmp_path):
+    patch._root.set("revision", "20")
+    patch.save(tmp_path / "old.fxp")
+    old = Patch.open(tmp_path / "old.fxp")
+    assert old == patch and old != Patch.open(INIT)
+    for use in (lambda: old["a_osc1_type"], lambda: old.route("feg", "a_osc1_pitch", 7), old.routings, old.parameters):
+        with pytest.raises(ValueError, match="format 20"):
+            use()
+    now = Patch.open(INIT)
+    now.load(old)
+    assert now == old
+
+
 def wrapped(patch, effect="VST3i: Surge XT (Surge Synth Team) (2->6ch)"):
     """As REAPER gives the state of Surge XT."""
     inner = patch.to_bytes() + bytes(16) + b"JUCEPrivateData"

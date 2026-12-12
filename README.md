@@ -59,11 +59,14 @@ The block is one step of the undo history. To hear the change, play or render th
 - `patch.route()`, `unroute()` and `routings()` deal with modulation, and `set_macro()` with the macros.
 - `patch.load(path)` takes over the sound of a `.fxp` file and `patch.save(path)` writes one. Those files
   are on the machine the program runs on. `Patch.open(path)` reads one without REAPER.
+  Surge XT converts files that an older version saved, as are most it comes with, only when it loads them.
+  So do not change such a patch in the block that loads it, which is refused, but in the next one.
 - `read_patch(synth)` gives the patch without changing anything.
 
 Surge XT does not check what it is given, so values out of range and modulation it does not have are
 refused here. Two things cannot be made yet: the wavetables of an oscillator, which are kept as they
 are, and what is drawn or programmed in an LFO (MSEG, step sequencer, Formula).
+For the Airwindows effect, which is many effects in one, names and ranges are right only for the first of them.
 
 `parameters.json` holds what Surge XT's own Python module, surgepy, says of its parameters. For another
 version of Surge XT, make it again with `tools/surge_xt_parameters.py`.

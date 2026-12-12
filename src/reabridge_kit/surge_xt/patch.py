@@ -95,19 +95,18 @@ class Patch:
         end = _HEADER.size + size
         if tag != b"sub3" or end + sum(wavetable_sizes) > len(data):
             raise ValueError("this is not a patch of Surge XT")
-        self._root = ElementTree.fromstring(data[_HEADER.size : end].rstrip(b"\0"))
+        self._root = _parse(data[_HEADER.size : end])
         self._wavetables = []
         for wavetable_size in wavetable_sizes:
             self._wavetables.append(data[end : end + wavetable_size])
             end += wavetable_size
-        self._parameters = self._root.find("parameters")
-        if self._root.tag != "patch" or self._parameters is None:
+        if self._root.tag != "patch" or self._root.find("parameters") is None:
             raise ValueError("this is not a patch of Surge XT")
         self._size = end
 
     def to_bytes(self) -> bytes:
         text = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>' + ElementTree.tostring(self._root, encoding="unicode")
-        body = text.encode()
+        body = _encode(text)
         return _HEADER.pack(b"sub3", len(body), *map(len, self._wavetables)) + body + b"".join(self._wavetables)
 
     def __eq__(self, other: object) -> bool:
@@ -122,6 +121,8 @@ class Patch:
         return f"<Patch {self.name!r}>"
 
     def _sound(self) -> tuple[Any, ...]:
+        if self._root.get("revision") != str(_table()["revision"]):
+            return ElementTree.tostring(self._root), self._wavetables
         values = [(p.name, round(p.value, 5), p.active, p.extended, p.synced) for p in self.parameters()]
         routings = sorted((r.target, r.source, r.output, r.scene, round(r.depth, 5), r.muted) for r in self.routings())
         return values, routings, [(round(m.value, 5), m.label, m.bipolar) for m in self.macros()], self._wavetables
@@ -155,6 +156,20 @@ class Patch:
         self.__dict__.update(other.__dict__)
 
     # Parameters
+
+    @property
+    def _parameters(self) -> Element:
+        """The parameters in the file, if they mean what the table says.
+
+        Surge XT converts older patches when it loads them, which can change any of this.
+        """
+        revision, known = self._root.get("revision"), str(_table()["revision"])
+        if revision != known:
+            raise ValueError(
+                f"this patch is in format {revision} and only {known} is known here. If it is older, let a Surge XT load "
+                "it alone, which converts it, and read the patch of that"
+            )
+        return self._root.find("parameters")
 
     @property
     def name(self) -> str:
@@ -447,6 +462,28 @@ def _unwrap(state: EffectState) -> tuple[bytes, Patch, bytes]:
     if start and not end <= start + _WRAPPER.unpack_from(state.data)[0] <= len(state.data):
         raise ValueError("the state of Surge XT is not as expected; its version may be too new")
     return state.data[:start], patch, state.data[end:]
+
+
+# Surge XT writes characters XML does not allow, and some of its patches are not in UTF-8. Those bytes
+# are kept as characters that stand for nothing else, from this one on.
+_ODD = 0xF700
+
+
+def _parse(data: bytes) -> Element:
+    text = data.rstrip(b"\0").decode(errors="surrogateescape")
+    text = re.sub("[\udc80-\udcff]", lambda m: chr(_ODD + ord(m[0]) - 0xDC00), text)
+    text = re.sub("[\x01-\x08\x0b\x0c\x0e-\x1f]", lambda m: chr(_ODD + ord(m[0])), text)
+    text = re.sub("&#x(0?[1-8bcef]|1[0-9a-f]);", lambda m: chr(_ODD + int(m[1], 16)), text, flags=re.IGNORECASE)
+    try:
+        return ElementTree.fromstring(text.encode())
+    except ElementTree.ParseError as e:
+        raise ValueError(f"this patch of Surge XT is damaged: {e}") from None
+
+
+def _encode(text: str) -> bytes:
+    text = re.sub(f"[{chr(_ODD)}-{chr(_ODD + 0x1F)}]", lambda m: f"&#x{ord(m[0]) - _ODD:02X};", text)
+    text = re.sub(f"[{chr(_ODD + 0x80)}-{chr(_ODD + 0xFF)}]", lambda m: chr(0xDC00 + ord(m[0]) - _ODD), text)
+    return text.encode(errors="surrogateescape")
 
 
 def _sources(about: dict[str, Any]) -> tuple[str, ...]:

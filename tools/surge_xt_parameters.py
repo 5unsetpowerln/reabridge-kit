@@ -34,6 +34,14 @@ def settle() -> None:
         surge.process()
 
 
+def revision() -> int:
+    """The format Surge XT saves patches in."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory, "patch.fxp")
+        surge.savePatch(str(path))
+        return int(re.search(rb'<patch revision="(\d+)"', path.read_bytes())[1])
+
+
 def saved(change=None) -> list[ElementTree.Element]:
     """The parameters as Surge XT saves them, in the order of their numbers while every effect slot is used.
 
@@ -153,6 +161,7 @@ for number in "34":  # which surgepy leaves out
     everything["a_send_fx_" + number] = everything["a_send_fx_1"] | {"label": f"A Send FX {number} Level"}
 table = {
     "version": sys.argv[2],
+    "revision": revision(),
     "sources": SOURCES,
     "parameters": {n: p for n, p in everything.items() if p and not re.fullmatch(r"a_osc\d_param\d|fx\d+_p\d+", n)},
     "oscillators": by_type(oscillator["type"], oscillator["p"], skip_first=False),
