@@ -1,0 +1,12 @@
+[tasks.setup]
+description = "Create the Python environment in .dev/venv, with reabridge from the directory next to this one"
+env = { PIP_CACHE_DIR = "{{config_root}}/.dev/pip-cache" }
+run = [
+  "test -x .dev/venv/bin/python || python3 -m venv .dev/venv",
+  ".dev/venv/bin/pip install --quiet -e ../reabridge/python -e '.[test]'",
+]
+
+[tasks.test]
+description = "Run the tests, which need no REAPER"
+depends = ["setup"]
+run = ".dev/venv/bin/pytest"

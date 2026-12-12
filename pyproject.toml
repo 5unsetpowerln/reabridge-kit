@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reabridge-kit"
+version = "0.1.0"
+description = "Tools for making music in REAPER with reabridge"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["reabridge", "numpy", "scipy", "soundfile"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reabridge_kit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
