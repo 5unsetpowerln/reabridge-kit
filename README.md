@@ -34,6 +34,40 @@ where the hits are (`near=`, from the notes of a MIDI item for example), and pas
 Both sounds must begin at the same place of the music. They are compared as their files are: what the
 track and the master do to them is not included, unless the file was rendered through them.
 
+## Making sounds with Surge XT
+
+REAPER shows only some of the knobs of the synthesizer [Surge XT](https://surge-synthesizer.github.io/),
+and nothing of what modulates them. `reabridge_kit.surge_xt` changes its whole sound, called a
+patch. It works with Surge XT 1.3 as it is distributed, and needs nothing built or switched on in it:
+
+```python
+from reabridge_kit.surge_xt import edit_patch
+
+async with edit_patch(project, synth, "make a kick") as patch:  # synth is a reabridge Effect
+    patch["a_osc1_type"] = "Sine"
+    patch["a_env2_decay"] = -4                # 2 ** -4 seconds
+    patch["a_env2_sustain"] = 0
+    patch.route("feg", "a_osc1_pitch", 7)     # the filter envelope bends the pitch by 7 semitones
+```
+
+The block is one step of the undo history. To hear the change, play or render the project.
+
+- `patch.parameters("a_osc1")` tells the parameters of a part: what they are called in Surge XT, their
+  value, their range and how Surge XT shows it, the choices, and what can modulate them. Names begin
+  with the scene (`a_`, `b_`) or the effect slot (`fx1_`), and those of an oscillator or effect depend
+  on its type.
+- `patch.route()`, `unroute()` and `routings()` deal with modulation, and `set_macro()` with the macros.
+- `patch.load(path)` takes over the sound of a `.fxp` file and `patch.save(path)` writes one. Those files
+  are on the machine the program runs on. `Patch.open(path)` reads one without REAPER.
+- `read_patch(synth)` gives the patch without changing anything.
+
+Surge XT does not check what it is given, so values out of range and modulation it does not have are
+refused here. Two things cannot be made yet: the wavetables of an oscillator, which are kept as they
+are, and what is drawn or programmed in an LFO (MSEG, step sequencer, Formula).
+
+`parameters.json` holds what Surge XT's own Python module, surgepy, says of its parameters. For another
+version of Surge XT, make it again with `tools/surge_xt_parameters.py`.
+
 ## Development
 
 `mise run setup` makes the environment in `.dev/`, and `mise run test` runs the tests.

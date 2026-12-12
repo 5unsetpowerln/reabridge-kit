@@ -1,12 +1,14 @@
 """init.fxp is Surge XT 1.3.4's initial patch, which its authors put under the CC0 license."""
 
+import asyncio
+import contextlib
 import re
 from pathlib import Path
 
 import pytest
-from reabridge import EffectState
+from reabridge import EffectState, Error
 
-from reabridge_kit.surge_xt import SOURCES, Patch, Routing, patch_of, state_with
+from reabridge_kit.surge_xt import SOURCES, Patch, Routing, edit_patch, patch_of, read_patch, state_with
 
 INIT = Path(__file__).with_name("init.fxp")
 
@@ -164,3 +166,43 @@ def test_refuses_other_files(tmp_path):
         (tmp_path / "x.fxp").write_bytes(data)
         with pytest.raises(ValueError, match="not a patch"):
             Patch.open(tmp_path / "x.fxp")
+
+
+class FakeSurge:
+    """An effect, and the project it is in."""
+
+    def __init__(self, patch):
+        self.now = wrapped(patch)
+        self.steps = []
+
+    async def state(self):
+        return self.now
+
+    @contextlib.asynccontextmanager
+    async def edit(self, name):
+        yield self
+        self.steps.append(name)
+
+    def change_state(self, effect, change):
+        self.now = change(self.now)
+
+
+def test_edits_the_patch_of_the_effect(patch):
+    async def test():
+        surge = FakeSurge(patch)
+        async with edit_patch(surge, surge, "kick") as changing:
+            changing["a_osc1_type"] = "Sine"
+            assert (await read_patch(surge))["a_osc1_type"] == "Classic"
+        assert (await read_patch(surge))["a_osc1_type"] == "Sine" and surge.steps == ["kick"]
+
+        with pytest.raises(ValueError, match="from -7.0 to 7.0"):
+            async with edit_patch(surge, surge, "wrong") as changing:
+                changing["a_osc1_type"] = "Classic"
+                changing["a_osc1_pitch"] = 50
+        with pytest.raises(Error, match="changed elsewhere"):
+            async with edit_patch(surge, surge, "late") as changing:
+                changing["a_osc1_type"] = "Classic"
+                surge.now = wrapped(patch)
+        assert surge.now == wrapped(patch) and surge.steps == ["kick"]
+
+    asyncio.run(test())

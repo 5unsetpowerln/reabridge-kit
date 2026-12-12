@@ -342,7 +342,7 @@ class Patch:
             raise ValueError(f"output must be from 0 to {outputs - 1} for {source!r}, not {output!r}")
         most = about["max"] - about["min"]
         if not _is_number(depth) or depth == 0 or abs(depth) > most:
-            hint = "; set it extended=True for more" if "extend_range" in about["attributes"] else ""
+            hint = "; set() it extended=True for more" if self.parameter(target).extended is False else ""
             raise ValueError(f"depth must be from {-most} to {most} and not 0 for {target!r}, not {depth!r}{hint}")
         element = self._element(target, about)
         routing = self._find(element, source, output, scene)
