@@ -5,8 +5,9 @@ from __future__ import annotations
 import contextlib
 from collections.abc import AsyncIterator
 
-from reabridge import Effect, EffectState, Error, Project
+from reabridge import Effect, Project
 
+from .._settings import replace_state
 from .patch import Patch, patch_of, state_with
 
 
@@ -30,11 +31,4 @@ async def edit_patch(project: Project, effect: Effect, name: str) -> AsyncIterat
     before = await effect.state()
     patch = patch_of(before)
     yield patch
-
-    def change(state: EffectState) -> EffectState:
-        if state != before:
-            raise Error("Surge XT was changed elsewhere meanwhile")
-        return state_with(state, patch)
-
-    async with project.edit(name) as edit:
-        edit.change_state(effect, change)
+    await replace_state(project, effect, name, before, state_with(before, patch), "Surge XT")

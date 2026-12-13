@@ -15,9 +15,9 @@ from pathlib import Path
 
 from reabridge import EffectState
 
-from .state import Node, read_preset, unwrap, wrap
-
-Value = float | str | bool
+from .._juce import Node, wrap
+from .._settings import Parameter, Value, check_choice, check_number, check_switch
+from .state import read_preset, unwrap
 
 _DRUMS = {
     "kick": "Slot8RightKick",
@@ -59,19 +59,6 @@ def _table() -> dict:
     return json.loads(importlib.resources.files(__package__).joinpath("table.json").read_text())
 
 
-@dataclass(frozen=True)
-class Parameter:
-    """One setting of a kit, as Kit.parameters tells it."""
-
-    name: str
-    value: Value
-    low: float | None = None
-    high: float | None = None
-    step: float | None = None
-    unit: str = ""
-    choices: tuple[str, ...] = ()
-
-
 class _Number:
     """A number shown from low to high and kept from stored[0] to stored[1]."""
 
@@ -103,9 +90,7 @@ class _Number:
         return round(value, 4)
 
     def write(self, name: str, value: Value) -> str:
-        _check_number(name, value, self.low, self.high, self.unit, self._why)
-        if self.step and abs((value - self.low) / self.step - round((value - self.low) / self.step)) > 1e-6:
-            raise ValueError(f"{name} goes in steps of {self.step:g} from {self.low:g}, not {value}")
+        check_number(name, value, self.low, self.high, self.unit, self.step, self._why)
         part = (value - self.low) / (self._span or 1)
         return f"{self._from + part * (self._to - self._from):.15f}"
 
@@ -123,7 +108,7 @@ class _Fader:
         return round(20 * math.log10(factor), 6) if factor > 0 else -math.inf
 
     def write(self, name: str, value: Value) -> str:
-        _check_number(name, value, self.low, self.high, self.unit)
+        check_number(name, value, self.low, self.high, self.unit)
         return f"{10 ** (value / 20):.15f}"
 
 
@@ -132,8 +117,7 @@ class _Switch:
         return float(text) != 0
 
     def write(self, name: str, value: Value) -> str:
-        if not isinstance(value, bool):
-            raise TypeError(f"{name} is True or False, not {value!r}")
+        check_switch(name, value)
         return str(int(value))
 
 
@@ -151,8 +135,7 @@ class _Choice:
         return text
 
     def write(self, name: str, value: Value) -> str:
-        if not isinstance(value, str) or value not in self._stored:
-            raise ValueError(f"{name} is one of {', '.join(map(repr, self.choices))}, not {value!r}")
+        check_choice(name, value, self.choices)
         return self._stored[value]
 
 
@@ -168,13 +151,6 @@ def _is_same_number(a: str, b: str) -> bool:
         return float(a) == float(b)
     except ValueError:
         return False
-
-
-def _check_number(name: str, value: Value, low: float, high: float, unit: str, why: str = "") -> None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{name} is a number, not {value!r}")
-    if not low <= value <= high:  # nor NaN
-        raise ValueError(f"{name} goes from {low:g} to {high:g} {unit}".rstrip() + f", not {value}" + (f": {why}" if why else ""))
 
 
 @dataclass(frozen=True)

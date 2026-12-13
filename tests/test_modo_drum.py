@@ -5,9 +5,9 @@ from xml.etree import ElementTree
 import pytest
 from reabridge import EffectState
 
+from reabridge_kit._juce import Node
 from reabridge_kit.modo_drum import Kit, kit_of, state_with
 from reabridge_kit.modo_drum.kit import _DRUMS, _SIZES, _children, _table
-from reabridge_kit.modo_drum.state import Node, _node_bytes
 
 NAME = "VST3i: MODO DRUM (IK Multimedia) (32 out)"
 
@@ -58,7 +58,7 @@ def state():
     )  # fmt: skip
     notes = node("MIDI_MAP", node("Slot8RightKick", node("Beater", MIDINote="36")))
     gui = Node("GUIState", {"BPM": (4, struct.pack("<d", 120)), "Open": (2, b""), "Page": (1, struct.pack("<i", 4)), "None": (None, b"")})
-    tree = b"".join(_node_bytes(node("SESSION_STATE", project, gui, notes))) + b"\0" * 60
+    tree = node("SESSION_STATE", project, gui, notes).to_bytes() + b"\0" * 60
     bank = b"CcnK" + struct.pack(">I", 152 + len(tree)) + b"FBCh" + bytes(144) + struct.pack(">I", len(tree))
     body = b"VstW" + bytes(12) + bank + tree + b"JUCEPrivateData"
     return EffectState(NAME, struct.pack("<II", len(body), 1) + body)

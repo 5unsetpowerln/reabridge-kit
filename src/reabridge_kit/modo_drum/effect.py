@@ -5,8 +5,9 @@ from __future__ import annotations
 import contextlib
 from collections.abc import AsyncIterator
 
-from reabridge import Effect, EffectState, Error, Project
+from reabridge import Effect, Project
 
+from .._settings import replace_state
 from .kit import Kit, kit_of, state_with
 
 
@@ -36,20 +37,6 @@ async def edit_kit(project: Project, effect: Effect, name: str) -> AsyncIterator
     if kit_of(before)["toms_linked"] and not (kit["toms_linked"] or kit.toms_are_same()):
         unlinked = kit_of(before)
         unlinked["toms_linked"] = False
-        await _write(project, effect, f"{name} (unlink the toms)", before, unlinked)
+        await replace_state(project, effect, f"{name} (unlink the toms)", before, state_with(before, unlinked), "MODO DRUM")
         before = await effect.state()
-    await _write(project, effect, name, before, kit)
-
-
-async def _write(project: Project, effect: Effect, name: str, before: EffectState, kit: Kit) -> None:
-    after = state_with(before, kit)
-    if after == before:
-        return
-
-    def change(state: EffectState) -> EffectState:
-        if state != before:
-            raise Error("MODO DRUM was changed elsewhere meanwhile")
-        return after
-
-    async with project.edit(name) as edit:
-        edit.change_state(effect, change)
+    await replace_state(project, effect, name, before, state_with(before, kit), "MODO DRUM")
