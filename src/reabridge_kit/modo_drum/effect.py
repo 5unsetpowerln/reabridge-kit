@@ -33,7 +33,7 @@ async def edit_kit(project: Project, effect: Effect, name: str) -> AsyncIterator
     before = await effect.state()
     kit = kit_of(before)
     yield kit
-    if kit_of(before)["toms_linked"] and not kit.toms_are_same():
+    if kit_of(before)["toms_linked"] and not (kit["toms_linked"] or kit.toms_are_same()):
         unlinked = kit_of(before)
         unlinked["toms_linked"] = False
         await _write(project, effect, f"{name} (unlink the toms)", before, unlinked)

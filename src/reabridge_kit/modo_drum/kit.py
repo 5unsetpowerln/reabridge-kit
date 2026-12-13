@@ -265,7 +265,8 @@ class Kit:
 
     def toms_are_same(self) -> bool:
         """Whether all toms have the settings that MODO DRUM keeps the same while they are linked."""
-        toms = [[float(knob.text()) for knob in self._tom_knobs(tom).values()] for tom in _TOMS]
+        # MODO DRUM itself writes the same value with more or fewer digits.
+        toms = [[round(float(knob.text()), 4) for knob in self._tom_knobs(tom).values()] for tom in _TOMS]
         return all(tom == toms[0] for tom in toms)
 
     def __repr__(self) -> str:

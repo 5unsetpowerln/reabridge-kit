@@ -159,6 +159,8 @@ def test_linked_toms_stay_the_same(kit):
     kit["tom2_model"] = "Metal"
     assert (kit["tom1_volume"], kit["tom1_model"]) == (0, "Studio")
     assert kit.toms_are_same()
+    kit._knob("tom3_room").node["roomGain"] = "-20.000001907348633"  # MODO DRUM rounds some values
+    assert kit.toms_are_same()
     kit["toms_linked"] = False
     kit["tom3_diameter"] = 12
     assert kit["tom1_diameter"] == 8
