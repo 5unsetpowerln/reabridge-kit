@@ -1,0 +1,757 @@
+{
+ "models": {
+  "Cymbal": [
+   "Bell10_Elegance",
+   "Bell10_IK",
+   "China18_Custom",
+   "China18_Elegance",
+   "China18_IK",
+   "China18_Vintage",
+   "China20_Elegance",
+   "China20_IK",
+   "Crash16_2022",
+   "Crash16_Custom",
+   "Crash16_EFX1",
+   "Crash16_EFX2",
+   "Crash16_EFX3",
+   "Crash16_Elegance",
+   "Crash16_IK",
+   "Crash16_IKX",
+   "Crash16_Vintage",
+   "Crash17_IK",
+   "Crash18_2022",
+   "Crash18_Custom",
+   "Crash18_Elegance",
+   "Crash18_IK",
+   "Crash18_IKX",
+   "Crash18_Vintage",
+   "Crash19_Elegance",
+   "Crash20_IK",
+   "Crash20_Vintage",
+   "Splash10_Elegance",
+   "Splash10_IK",
+   "Splash10_Vintage"
+  ],
+  "Kick": [
+   "Kick_BlackOyster",
+   "Kick_BritCustom",
+   "Kick_Bubinga",
+   "Kick_Djentleman",
+   "Kick_Extreme",
+   "Kick_Grungy",
+   "Kick_Jazzy",
+   "Kick_Metal",
+   "Kick_Plexi",
+   "Kick_Reference",
+   "Kick_RockCustom",
+   "Kick_Silver",
+   "Kick_Studio"
+  ],
+  "Slot14Snare": [
+   "Snare_BlackOyster",
+   "Snare_BritCustom",
+   "Snare_Bubinga",
+   "Snare_Djentleman",
+   "Snare_Extreme",
+   "Snare_Grungy",
+   "Snare_Jazzy",
+   "Snare_Metal",
+   "Snare_Plexi",
+   "Snare_Reference",
+   "Snare_RockCustom",
+   "Snare_Silver",
+   "Snare_Studio"
+  ],
+  "Slot15HiHat": [
+   "HiHat_2022",
+   "HiHat_Custom",
+   "HiHat_Elegance",
+   "HiHat_IK",
+   "HiHat_IKX",
+   "HiHat_Vintage"
+  ],
+  "Slot18Tom2": [
+   "Tom2_BlackOyster",
+   "Tom2_BritCustom",
+   "Tom2_Bubinga",
+   "Tom2_Djentleman",
+   "Tom2_Extreme",
+   "Tom2_Grungy",
+   "Tom2_Jazzy",
+   "Tom2_Metal",
+   "Tom2_Plexi",
+   "Tom2_Reference",
+   "Tom2_RockCustom",
+   "Tom2_Silver",
+   "Tom2_Studio"
+  ],
+  "Slot19FloorTom0": [
+   "FloorTom0_BlackOyster",
+   "FloorTom0_BritCustom",
+   "FloorTom0_Bubinga",
+   "FloorTom0_Djentleman",
+   "FloorTom0_Extreme",
+   "FloorTom0_Grungy",
+   "FloorTom0_Jazzy",
+   "FloorTom0_Metal",
+   "FloorTom0_Plexi",
+   "FloorTom0_Reference",
+   "FloorTom0_RockCustom",
+   "FloorTom0_Silver",
+   "FloorTom0_Studio"
+  ],
+  "Slot20FloorTom1": [
+   "FloorTom1_BlackOyster",
+   "FloorTom1_BritCustom",
+   "FloorTom1_Bubinga",
+   "FloorTom1_Djentleman",
+   "FloorTom1_Extreme",
+   "FloorTom1_Grungy",
+   "FloorTom1_Jazzy",
+   "FloorTom1_Metal",
+   "FloorTom1_Plexi",
+   "FloorTom1_Reference",
+   "FloorTom1_RockCustom",
+   "FloorTom1_Silver",
+   "FloorTom1_Studio"
+  ],
+  "Slot22Tom0": [
+   "Tom0_BlackOyster",
+   "Tom0_BritCustom",
+   "Tom0_Bubinga",
+   "Tom0_Djentleman",
+   "Tom0_Extreme",
+   "Tom0_Grungy",
+   "Tom0_Jazzy",
+   "Tom0_Metal",
+   "Tom0_Plexi",
+   "Tom0_Reference",
+   "Tom0_RockCustom",
+   "Tom0_Silver",
+   "Tom0_Studio"
+  ],
+  "Slot23Tom1": [
+   "Tom1_BlackOyster",
+   "Tom1_BritCustom",
+   "Tom1_Bubinga",
+   "Tom1_Djentleman",
+   "Tom1_Extreme",
+   "Tom1_Grungy",
+   "Tom1_Jazzy",
+   "Tom1_Metal",
+   "Tom1_Plexi",
+   "Tom1_Reference",
+   "Tom1_RockCustom",
+   "Tom1_Silver",
+   "Tom1_Studio"
+  ],
+  "Slot6Ride": [
+   "Ride20_2022",
+   "Ride22_Elegance",
+   "Ride22_IK",
+   "Ride22_Vintage",
+   "Ride24_Custom",
+   "Ride24_IKX"
+  ],
+  "SlotClap": [
+   "Clap"
+  ],
+  "SlotCowbell": [
+   "Cowbell"
+  ],
+  "SlotTambourine": [
+   "Tambourine"
+  ]
+ },
+ "rooms": [
+  "Booth",
+  "Bunker",
+  "Cathedral",
+  "Club",
+  "Garage",
+  "StudioIK",
+  "Venue",
+  "Vintage",
+  "Warehouse"
+ ],
+ "effects": {
+  "BigPig": {
+   "Volume": [
+    3.35,
+    8.55,
+    5.0,
+    false
+   ],
+   "Distortion": [
+    1.44,
+    5.74,
+    5.7396,
+    false
+   ],
+   "Tone": [
+    3.34,
+    10.0,
+    10.0,
+    false
+   ]
+  },
+  "Clipper": {
+   "Gain": [
+    -3.61,
+    15.0,
+    0.0,
+    false
+   ],
+   "Output": [
+    -18.9,
+    0.14,
+    0.0,
+    false
+   ]
+  },
+  "Comp": {
+   "Attack": [
+    0.0,
+    5.0,
+    2.0,
+    true
+   ],
+   "Release": [
+    0.0,
+    4.0,
+    1.0,
+    true
+   ],
+   "Ratio": [
+    0.0,
+    3.0,
+    3.0,
+    true
+   ],
+   "Threshold": [
+    -20.0,
+    20.0,
+    16.8,
+    false
+   ],
+   "Makeup": [
+    0.0,
+    12.19,
+    2.2,
+    false
+   ]
+  },
+  "Comp2A": {
+   "Output": [
+    2.07,
+    10.0,
+    3.74,
+    false
+   ],
+   "PeakReduction": [
+    1.86,
+    10.0,
+    2.8,
+    false
+   ]
+  },
+  "Comp76": {
+   "Attack": [
+    1.0,
+    7.0,
+    4.0,
+    false
+   ],
+   "Release": [
+    1.0,
+    7.0,
+    4.0,
+    false
+   ],
+   "Ratio": [
+    0.0,
+    3.0,
+    1.0,
+    true
+   ],
+   "Input": [
+    -37.99,
+    0.0,
+    -32.0,
+    false
+   ],
+   "Output": [
+    -46.44,
+    -7.87,
+    -12.0,
+    false
+   ]
+  },
+  "Crusher": {
+   "Cutoff": [
+    2785.71,
+    20000.0,
+    20000.0,
+    false
+   ],
+   "Decim": [
+    1.0,
+    3.0,
+    1.0,
+    false
+   ],
+   "Gain": [
+    12.93,
+    40.0,
+    40.0,
+    false
+   ],
+   "Level": [
+    -31.43,
+    -15.0,
+    -15.0,
+    false
+   ]
+  },
+  "Delay": {
+   "Delay": [
+    244.7,
+    244.71,
+    244.7041,
+    false
+   ],
+   "Feedback": [
+    25.74,
+    25.75,
+    25.7474,
+    false
+   ],
+   "Level": [
+    0.41,
+    0.42,
+    0.4188,
+    false
+   ]
+  },
+  "Distortion": {
+   "Drive": [
+    0.35,
+    9.39,
+    9.38,
+    false
+   ],
+   "Level": [
+    3.78,
+    10.0,
+    6.33,
+    false
+   ],
+   "Tone": [
+    3.21,
+    10.0,
+    10.0,
+    false
+   ]
+  },
+  "Equalizer": {
+   "Enable": [
+    0.0,
+    1.0,
+    0.0,
+    false
+   ],
+   "Process": [
+    0.0,
+    1.0,
+    1.0,
+    false
+   ],
+   "Mode": [
+    0.0,
+    4.0,
+    2.0,
+    true
+   ],
+   "Gain": [
+    -20.0,
+    20.0,
+    0.0,
+    false
+   ],
+   "Freq": [
+    20.0,
+    19685.12,
+    1000.0,
+    false
+   ],
+   "Q": [
+    0.1,
+    14.64,
+    0.6999,
+    false
+   ],
+   "ShelfQ": [
+    0.1,
+    1.61,
+    0.6999,
+    false
+   ]
+  },
+  "Flanger": {
+   "Rate": [
+    0.87,
+    3.76,
+    3.0,
+    false
+   ],
+   "Depth": [
+    6.0,
+    7.19,
+    6.0,
+    false
+   ],
+   "Feedback": [
+    3.72,
+    9.18,
+    7.5,
+    false
+   ],
+   "Level": [
+    10.0,
+    10.0,
+    10.0,
+    false
+   ]
+  },
+  "Gate": {
+   "Threshold": [
+    -6.75,
+    10.0,
+    10.0,
+    false
+   ],
+   "Release": [
+    0.1,
+    2.12,
+    0.1,
+    false
+   ],
+   "Range": [
+    16.09,
+    40.0,
+    40.0,
+    false
+   ],
+   "Exp": [
+    0.0,
+    1.0,
+    1.0,
+    false
+   ],
+   "FastAttack": [
+    0.0,
+    1.0,
+    1.0,
+    false
+   ]
+  },
+  "HallReverb": {
+   "Mix": [
+    5.0,
+    100.0,
+    5.0,
+    false
+   ],
+   "Diffusion": [
+    6.98,
+    85.37,
+    6.9874,
+    false
+   ],
+   "HighFreq": [
+    459.24,
+    3800.0,
+    459.2404,
+    false
+   ],
+   "HighDamp": [
+    12.35,
+    24.0,
+    12.3536,
+    false
+   ],
+   "ReverbTime": [
+    4.62,
+    57.25,
+    4.622,
+    false
+   ],
+   "LowTime": [
+    0.76,
+    1.21,
+    0.7671,
+    false
+   ]
+  },
+  "InverseReverb": {
+   "Mix": [
+    2.09,
+    100.0,
+    100.0,
+    false
+   ],
+   "Diffusion": [
+    0.0,
+    100.0,
+    100.0,
+    false
+   ],
+   "ReverbTime": [
+    0.0,
+    47.5,
+    47.5,
+    false
+   ],
+   "MidSlope": [
+    -20.19,
+    63.0,
+    0.0,
+    false
+   ],
+   "LowSlope": [
+    -11.26,
+    63.0,
+    0.0,
+    false
+   ],
+   "Buildup": [
+    15.13,
+    49.46,
+    28.0,
+    false
+   ]
+  },
+  "ParaEQ": {
+   "HipassHz": [
+    30.0,
+    30.0,
+    30.0,
+    false
+   ],
+   "LowdB": [
+    -1.19,
+    0.0,
+    0.0,
+    false
+   ],
+   "LowHz": [
+    150.0,
+    150.0,
+    150.0,
+    false
+   ],
+   "LowMiddB": [
+    0.0,
+    0.0,
+    0.0,
+    false
+   ],
+   "LowMidkHz": [
+    0.6,
+    0.61,
+    0.6,
+    false
+   ],
+   "LowMidQ": [
+    0.5,
+    0.5,
+    0.5,
+    false
+   ],
+   "HiMiddB": [
+    -8.49,
+    2.07,
+    1.6474,
+    false
+   ],
+   "HiMidkHz": [
+    3.0,
+    3.0,
+    3.0,
+    false
+   ],
+   "HiMidQ": [
+    0.2,
+    0.5,
+    0.2016,
+    false
+   ],
+   "HidB": [
+    1.31,
+    11.39,
+    7.6861,
+    false
+   ],
+   "HikHz": [
+    7.0,
+    7.0,
+    7.0,
+    false
+   ],
+   "LowpasskHz": [
+    13.38,
+    20.0,
+    20.0,
+    false
+   ]
+  },
+  "Phazer": {
+   "Mode": [
+    2.0,
+    2.0,
+    2.0,
+    false
+   ],
+   "Speed": [
+    0.0,
+    3.76,
+    0.0,
+    false
+   ],
+   "Color": [
+    3.0,
+    3.0,
+    3.0,
+    false
+   ]
+  },
+  "PlateReverb": {
+   "Mix": [
+    19.38,
+    100.0,
+    100.0,
+    false
+   ],
+   "Diffusion": [
+    0.0,
+    100.0,
+    100.0,
+    false
+   ],
+   "HighFreq": [
+    24.58,
+    20000.0,
+    7900.0,
+    false
+   ],
+   "HighDamp": [
+    21.8,
+    24.0,
+    24.0,
+    false
+   ],
+   "ReverbTime": [
+    10.38,
+    79.14,
+    53.3741,
+    false
+   ],
+   "LowTime": [
+    0.2,
+    2.83,
+    0.6,
+    false
+   ]
+  },
+  "RoomReverb": {
+   "Mix": [
+    5.39,
+    100.0,
+    100.0,
+    false
+   ],
+   "Diffusion": [
+    0.0,
+    100.0,
+    100.0,
+    false
+   ],
+   "HighFreq": [
+    494.97,
+    15000.0,
+    15000.0,
+    false
+   ],
+   "HighDamp": [
+    4.5,
+    24.0,
+    24.0,
+    false
+   ],
+   "DecayTime": [
+    5.0,
+    75.69,
+    15.8,
+    false
+   ],
+   "DecayLevel": [
+    -17.44,
+    0.0,
+    -9.2638,
+    false
+   ]
+  },
+  "SLComp": {
+   "Release": [
+    0.35,
+    4.0,
+    1.2,
+    false
+   ],
+   "Ratio": [
+    3.05,
+    14.84,
+    4.0,
+    false
+   ],
+   "Threshold": [
+    0.25,
+    1.0,
+    0.7483,
+    false
+   ],
+   "FastAttack": [
+    0.0,
+    1.0,
+    1.0,
+    false
+   ],
+   "Hard": [
+    0.0,
+    1.0,
+    1.0,
+    false
+   ]
+  },
+  "TapeDelay": {
+   "Delay": [
+    31.68,
+    687.95,
+    687.9433,
+    false
+   ],
+   "Sustain": [
+    1.3,
+    5.0,
+    5.0,
+    false
+   ],
+   "Level": [
+    1.27,
+    5.0,
+    5.0,
+    false
+   ]
+  }
+ }
+}

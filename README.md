@@ -93,6 +93,48 @@ For the Airwindows effect, which is many effects in one, names and ranges are ri
 `parameters.json` holds what Surge XT's own Python module, surgepy, says of its parameters. For another
 version of Surge XT, make it again with `tools/surge_xt_parameters.py`.
 
+## Making drum kits with MODO DRUM
+
+REAPER shows none of the knobs of [MODO DRUM](https://www.ikmultimedia.com/products/mododrum/).
+`reabridge_kit.modo_drum` changes its drums, how they are played, the room and the mixer:
+
+```python
+from reabridge_kit.modo_drum import edit_kit
+
+async with edit_kit(project, drums, "a lower kick") as kit:  # drums is a reabridge Effect
+    kit["kick_model"] = "Metal"
+    kit["kick_diameter"] = 26        # inches
+    kit["kick_head_tuning"] = -3
+    kit["kick_beater"] = "Felt"
+    kit["kick_eq_on"] = kit["kick_eq1_on"] = True
+    kit["kick_eq1_freq"] = 60
+    kit["kick_eq1_gain"] = 4
+    kit["snare_fx1"] = "Comp76"
+    kit["kick_output"] = "3-4"       # channels of the plug-in, past the mixer's master
+```
+
+The block is one step of the undo history. Names and units are those of MODO DRUM's window.
+
+- `kit.parameters("kick")` tells the settings of a part, or of all whose names begin so: their value, range,
+  steps, unit and choices. `kit.parts` tells the parts: the drums, `toms` (the sticks, and whether the toms
+  are linked), and the rest of the mixer: `overhead`, `room`, `fx1`, `fx2`, `bus1` and on, `master`.
+- `kit.notes` tells which MIDI note plays what.
+- `kit.load(path)` takes over the kit of a `.mdrp` file, which MODO DRUM keeps in
+  `Documents/IK Multimedia/MODO DRUM/PresetsGlobal`. `Kit.open(path)` reads one without REAPER.
+- `read_kit(drums)` gives the kit without changing anything.
+
+MODO DRUM plays the mixer's values however extreme they are, and can stay silent afterwards until it is
+loaded again, so values out of range are refused here. It does not tell the ranges of its effects: they go only as far as
+in the kits it comes with. The effect Chorus, saving `.mdrp` files and adding buses are not covered.
+
+**Toms that differ do not survive opening the project again.** While `toms_linked` is True, as in a new MODO DRUM,
+a change to one tom goes to all. After setting it to False each tom can have its own head, shell and
+sends to the room, but MODO DRUM itself makes them all the same when REAPER loads it again. Their model,
+volume and the rest of the mixer are kept. Unlinking the toms and changing one in the same block makes two
+steps of the undo history.
+
+`table.json` holds what the kits that come with MODO DRUM use. Make it again with `tools/modo_drum_table.py`.
+
 ## Development
 
 `mise run setup` makes the environment in `.dev/`, and `mise run test` runs the tests.
