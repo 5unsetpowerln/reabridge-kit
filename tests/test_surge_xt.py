@@ -8,7 +8,19 @@ from pathlib import Path
 import pytest
 from reabridge import EffectState, Error
 
-from reabridge_kit.surge_xt import SOURCES, Patch, Routing, edit_patch, patch_of, read_patch, state_with
+from reabridge_kit.surge_xt import (
+    MSEG,
+    SOURCES,
+    Formula,
+    Patch,
+    Routing,
+    Segment,
+    Steps,
+    edit_patch,
+    patch_of,
+    read_patch,
+    state_with,
+)
 
 INIT = Path(__file__).with_name("init.fxp")
 
@@ -120,6 +132,60 @@ def test_refuses_routings_surge_xt_does_not_have(patch, arguments, options, prob
     with pytest.raises(ValueError, match=re.escape(problem)):
         patch.route(*arguments, **options)
     assert patch.routings() == []
+
+
+SHAPES = [
+    Steps(tuple(i / 16 for i in range(16)), loop=(12, 3), restarts_amp=frozenset({0, 2}), restarts_filter=frozenset({2, 15})),
+    MSEG((Segment(1, 0), Segment(0, 1, "Bezier", -0.5, 0.25, restarts_amp=True), Segment(0.5, -1)), end=1, loop=(0, 1), until_release=True),
+    MSEG((Segment(0.25, 0, "S-Curve"), Segment(0.75, 1, "Brownian Bridge", deform=False, invert_deform=True)), one_cycle=True),
+    Formula("-- caf\u00e9\nfunction process(state)\n    state.output = 0.5\n    return state\nend"),
+]
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_draws_lfos(patch, shape):
+    assert patch.lfo_shape("a_lfo0") is None
+    patch.set_lfo_shape("a_lfo0", Steps((1,)))
+    patch.set_lfo_shape("b_lfo5", Steps((-1, 1)))
+    patch.set_lfo_shape("a_lfo0", shape)
+    again = Patch(patch.to_bytes())
+    assert again.lfo_shape("a_lfo0") == shape and again == patch
+    assert again.lfo_shape("b_lfo5").values[:3] == (-1, 1, 0) and again.lfo_shape("b_lfo5").loop == (0, 1)
+    patch["a_lfo0_shape"] = "Sine"
+    assert patch.lfo_shape("a_lfo0") is None and patch != again
+
+
+@pytest.mark.parametrize(
+    ("lfo", "shape", "problem"),
+    [
+        ("a_lfo12", Steps((1,)), "no parameter"),
+        ("a_lfo0", Steps(()), "from 1 to 16"),
+        ("a_lfo0", Steps((0,) * 17), "from 1 to 16"),
+        ("a_lfo0", Steps((1.5,)), "from -1 to 1"),
+        ("a_lfo0", Steps((1,), loop=(0, 16)), "from 0 to 15"),
+        ("a_lfo0", Steps((1,), restarts_amp=frozenset({16})), "from 0 to 15"),
+        ("a_lfo6", Steps((1,), restarts_amp=frozenset({0})), "scene"),
+        ("a_lfo0", MSEG(()), "from 1 to 128"),
+        ("a_lfo0", MSEG((Segment(1, 0),) * 129), "from 1 to 128"),
+        ("a_lfo0", MSEG((Segment(0, 0),)), "more than 0"),
+        ("a_lfo0", MSEG((Segment(0, 0), Segment(1, 0)), loop=(0, 0)), "more than 0"),
+        ("a_lfo0", MSEG((Segment(-1, 0), Segment(2, 0))), "at least 0"),
+        ("a_lfo0", MSEG((Segment(float("nan"), 0),)), "at least 0"),
+        ("a_lfo0", MSEG((Segment(1, 2),)), "from -1 to 1"),
+        ("a_lfo0", MSEG((Segment(1, 0),), end=-2), "from -1 to 1"),
+        ("a_lfo0", MSEG((Segment(1, 0, "Spike"),)), "'Linear'"),
+        ("a_lfo0", MSEG((Segment(1, 0),), loop=(0, 1)), "from 0 to 0"),
+        ("a_lfo0", MSEG((Segment(1, 0),), until_release=True), "needs a loop"),
+        ("a_lfo0", MSEG((Segment(0.5, 0),), one_cycle=True), "add up to 1"),
+        ("a_lfo0", MSEG((Segment(1, 0),), loop=(0, 0), one_cycle=True), "no loop"),
+        ("a_lfo6", MSEG((Segment(1, 0, restarts_filter=True),)), "scene"),
+        ("a_lfo0", Formula("state.output = 1"), "function process"),
+    ],
+)
+def test_refuses_lfo_shapes_surge_xt_would_fail_on(patch, lfo, shape, problem):
+    with pytest.raises(ValueError, match=re.escape(problem)):
+        patch.set_lfo_shape(lfo, shape)
+    assert patch == Patch.open(INIT)
 
 
 def test_sets_macros(patch):

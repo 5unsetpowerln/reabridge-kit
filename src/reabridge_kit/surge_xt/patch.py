@@ -14,12 +14,14 @@ import re
 import struct
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass, is_dataclass
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from reabridge import EffectState
+
+from . import lfo
 
 Element = ElementTree.Element
 
@@ -125,7 +127,8 @@ class Patch:
             return ElementTree.tostring(self._root), self._wavetables
         values = [(p.name, round(p.value, 5), p.active, p.extended, p.synced) for p in self.parameters()]
         routings = sorted((r.target, r.source, r.output, r.scene, round(r.depth, 5), r.muted) for r in self.routings())
-        return values, routings, [(round(m.value, 5), m.label, m.bipolar) for m in self.macros()], self._wavetables
+        shapes = [_rounded(self.lfo_shape(f"{scene}_lfo{i}")) for scene in "ab" for i in range(12)]
+        return values, routings, [(round(m.value, 5), m.label, m.bipolar) for m in self.macros()], shapes, self._wavetables
 
     # Files
 
@@ -399,6 +402,43 @@ class Patch:
             return 8 if self[f"{scene}_lfo{number}_shape"] == "Formula" else 3
         return 2 if source in ("rand_bi", "rand_uni") else 1
 
+    # LFOs
+
+    def lfo_shape(self, name: str) -> lfo.Shape | None:
+        """What is drawn or programmed in an LFO, such as "a_lfo0", or "a_lfo6", the first of the scene's.
+
+        None if the LFO has one of the plain shapes, or what Surge XT draws at first.
+        """
+        chosen = self[name + "_shape"]
+        for kind, (choice, *_) in lfo.KINDS.items():
+            if chosen == choice:
+                element = self._find_shape(name, kind)
+                return None if element is None else lfo.read(kind, element)
+        return None
+
+    def set_lfo_shape(self, name: str, shape: lfo.Shape) -> None:
+        """Gives an LFO a step sequence, an MSEG or a formula of its own, and chooses that as its shape."""
+        if type(shape) not in lfo.KINDS:
+            raise TypeError(f"{shape!r} is not a Steps, MSEG or Formula")
+        choice, part, tag = lfo.KINDS[type(shape)]
+        self._about(name + "_shape")
+        scene, number = _lfo_place(name)
+        element = ElementTree.Element(tag, scene=str(scene), i=str(number))
+        lfo.write(shape, element, voice=number < 6)
+        old = self._find_shape(name, type(shape))
+        if old is not None:
+            self._part(part).remove(old)
+        self._part(part).append(element)
+        self[name + "_shape"] = choice
+
+    def _find_shape(self, name: str, kind: type) -> Element | None:
+        scene, number = _lfo_place(name)
+        _, part, tag = lfo.KINDS[kind]
+        for element in self._part(part).findall(tag):
+            if (int(element.get("scene", 0)), int(element.get("i", 0))) == (scene, number):
+                return element
+        return None
+
     # Macros
 
     def macros(self) -> list[Macro]:
@@ -490,9 +530,23 @@ def _sources(about: dict[str, Any]) -> tuple[str, ...]:
     return () if about["sources"] is None else tuple(_table()["source_sets"][about["sources"]])
 
 
+def _lfo_place(name: str) -> tuple[int, int]:
+    """The scene of an LFO, and its number there."""
+    return "ab".index(name[0]), int(name.removeprefix(name[0] + "_lfo"))
+
+
 def _scene(name: str) -> str | None:
     """The scene a parameter belongs to."""
     return name[0] if name[1:2] == "_" else None
+
+
+def _rounded(value: Any) -> Any:
+    """The same with fewer digits, as Surge XT writes them."""
+    if isinstance(value, float):
+        return round(value, 5)
+    if is_dataclass(value):
+        return _rounded(astuple(value))
+    return tuple(map(_rounded, value)) if isinstance(value, tuple) else value
 
 
 def _is_number(value: Any) -> bool:

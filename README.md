@@ -57,6 +57,18 @@ The block is one step of the undo history. To hear the change, play or render th
   with the scene (`a_`, `b_`) or the effect slot (`fx1_`), and those of an oscillator or effect depend
   on its type.
 - `patch.route()`, `unroute()` and `routings()` deal with modulation, and `set_macro()` with the macros.
+- `patch.set_lfo_shape("a_lfo0", ...)` draws what an LFO does, and `patch.lfo_shape()` reads it: a step
+  sequence (`Steps`), a curve of segments (`MSEG`) or a program in Lua (`Formula`). `a_lfo0` to `a_lfo5`
+  are the LFOs of a voice, which routings call `vlfo_1` to `vlfo_6`, and `a_lfo6` to `a_lfo11` those of
+  the scene, `slfo_1` to `slfo_6`:
+
+  ```python
+  from reabridge_kit.surge_xt import MSEG, Segment, Steps
+
+  patch.set_lfo_shape("a_lfo0", Steps((1, 0.5, 0, -0.5)))     # repeats, one step for each second / 2 ** rate
+  patch.set_lfo_shape("a_lfo1", MSEG((Segment(0.01, 1), Segment(0.3, 0.2)), end=0))  # once: 1 to 0.2 to 0
+  patch.route("vlfo_2", "a_osc1_pitch", 12)
+  ```
 - `patch.load(path)` takes over the sound of a `.fxp` file and `patch.save(path)` writes one. Those files
   are on the machine the program runs on. `Patch.open(path)` reads one without REAPER.
   Surge XT converts files that an older version saved, as are most it comes with, only when it loads them.
@@ -64,8 +76,7 @@ The block is one step of the undo history. To hear the change, play or render th
 - `read_patch(synth)` gives the patch without changing anything.
 
 Surge XT does not check what it is given, so values out of range and modulation it does not have are
-refused here. Two things cannot be made yet: the wavetables of an oscillator, which are kept as they
-are, and what is drawn or programmed in an LFO (MSEG, step sequencer, Formula).
+refused here. The wavetables of an oscillator cannot be made yet, and are kept as they are.
 For the Airwindows effect, which is many effects in one, names and ranges are right only for the first of them.
 
 `parameters.json` holds what Surge XT's own Python module, surgepy, says of its parameters. For another
