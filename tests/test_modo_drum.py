@@ -1,5 +1,6 @@
 import math
 import struct
+from xml.etree import ElementTree
 
 import pytest
 from reabridge import EffectState
@@ -203,16 +204,47 @@ def test_every_setting_takes_back_its_value(kit):
         kit[parameter.name] = parameter.value
 
 
+def write_kit(path, kit, **master):
+    """Writes the .mdrp file MODO DRUM would, with values of the master's channel replaced."""
+
+    def element(node):
+        result = ElementTree.Element(node.type, {name: node[name] for name in node.values})
+        result.extend(element(child) for child in node.children)
+        return result
+
+    root = element(kit._project)
+    root.find("MIXER_CHANNEL").attrib.update(master)
+    path.write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\r\n\r\n' + ElementTree.tostring(root, "utf-8") + b"\r\n\0")
+
+
 def test_opens_kits_of_files(kit, tmp_path):
     path = tmp_path / "kit.mdrp"
-    path.write_bytes(
-        b'<?xml version="1.0" encoding="UTF-8"?>\r\n\r\n<PROJECT presetName="Mine" drumRoomId="Club"><Slot14Snare isEnabled="1">'
-        b'<ELEMENT referencedElementId="Snare_Jazzy"><PARAMETERS BatterDamp="2.5"/></ELEMENT></Slot14Snare></PROJECT>\r\n\0'
-    )
+    other = kit_of(state())
+    other["snare_model"], other["snare_head_damp"], other["room_type"] = "Jazzy", 25, "Club"
+    write_kit(path, other)
     opened = Kit.open(path)
-    assert (opened.name, opened["snare_model"], opened["snare_head_damp"], opened["room_type"]) == ("Mine", "Jazzy", 25, "Club")
+    assert {name: opened[name] for name in opened} == {name: other[name] for name in other}
+    notes = kit.notes
     kit.load(path)
-    assert kit.name == "Mine"
-    path.write_bytes(b'<MIXER presetName="x"/>')
-    with pytest.raises(ValueError, match="not a whole kit"):
-        Kit.open(path)
+    assert (kit.name, kit["snare_model"], kit.notes) == ("Caf\u00e9", "Jazzy", notes)
+
+
+def test_refuses_files_that_are_not_whole(tmp_path):
+    path = tmp_path / "kit.mdrp"
+    for text in ('<MIXER presetName="x"/>', '<PROJECT presetName="x"/>'):
+        path.write_text(text)
+        with pytest.raises(ValueError, match="not a whole kit"):
+            Kit.open(path)
+
+
+@pytest.mark.parametrize("gain", ["1000000", "-1", "nan", "loud"])
+def test_refuses_files_with_wild_values(kit, tmp_path, gain):
+    write_kit(tmp_path / "kit.mdrp", kit, gain=gain)
+    with pytest.raises(ValueError, match="kit.mdrp is damaged: its master_volume"):
+        kit.load(tmp_path / "kit.mdrp")
+    assert kit["master_volume"] == 0
+
+
+def test_takes_files_a_little_out_of_range(tmp_path, kit):
+    write_kit(tmp_path / "kit.mdrp", kit, gain="2.35")  # as in some kits MODO DRUM comes with
+    assert Kit.open(tmp_path / "kit.mdrp")["master_volume"] == pytest.approx(7.42, abs=0.01)

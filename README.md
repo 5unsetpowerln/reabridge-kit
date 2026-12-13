@@ -120,7 +120,8 @@ The block is one step of the undo history. Names and units are those of MODO DRU
   are linked), and the rest of the mixer: `overhead`, `room`, `fx1`, `fx2`, `bus1` and on, `master`.
 - `kit.notes` tells which MIDI note plays what.
 - `kit.load(path)` takes over the kit of a `.mdrp` file, which MODO DRUM keeps in
-  `Documents/IK Multimedia/MODO DRUM/PresetsGlobal`. `Kit.open(path)` reads one without REAPER.
+  `Documents/IK Multimedia/MODO DRUM/PresetsGlobal`. `Kit.open(path)` reads one without REAPER. Both
+  refuse a file with a part missing or a value far out of range.
 - `read_kit(drums)` gives the kit without changing anything.
 
 MODO DRUM plays the mixer's values however extreme they are, and can stay silent afterwards until it is

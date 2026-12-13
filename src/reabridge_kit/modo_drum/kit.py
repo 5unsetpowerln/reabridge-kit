@@ -82,6 +82,11 @@ class _Number:
         self.low, self.high, self.unit, self.step = low, high, unit, step
         self._from, self._to = stored or (low, high)
 
+    def is_sane(self, text: str) -> bool:
+        # Kits that come with MODO DRUM go past the range by up to a third of it.
+        room = (self._to - self._from) / 2
+        return self._from - room <= float(text) <= self._to + room
+
     def read(self, text: str) -> float:
         part = (float(text) - self._from) / (self._to - self._from)
         value = self.low + part * (self.high - self.low)
@@ -101,6 +106,9 @@ class _Fader:
     """Decibels kept as a factor of the amplitude."""
 
     low, high, unit, step = -math.inf, 6.0, "dB", None
+
+    def is_sane(self, text: str) -> bool:
+        return 0 <= float(text) <= 4  # 12 dB; kits that come with MODO DRUM go up to 7.5 dB
 
     def read(self, text: str) -> float:
         factor = float(text)
@@ -194,9 +202,28 @@ class Kit:
         """The kit of a .mdrp file, such as those MODO DRUM comes with and those saved in it.
 
         They are in Documents/IK Multimedia/MODO DRUM/PresetsGlobal. The path is one of the machine
-        this program runs on.
+        this program runs on. ValueError is raised if a part is missing or a number is far out of range.
         """
-        return cls(read_preset(Path(path).read_bytes()))
+        kit = cls(read_preset(Path(path).read_bytes()))
+        kit._check(os.fspath(path))
+        return kit
+
+    def _check(self, path: str) -> None:
+        """Refuses numbers far out of range, which MODO DRUM would play as they are."""
+        buses = self._project.child("FX_BUS_LIST")
+        parts = [(slot, *more) for slot in _DRUMS.values() for more in (("ELEMENT", "PARAMETERS"), ("MIXER_CHANNEL",))]
+        parts += [("MIXER_CHANNEL",), ("OVERHEAD_BUS", "MIXER_CHANNEL"), ("ROOM_BUS", "MIXER_CHANNEL")]
+        if buses is None or len(buses.children) != 2 or not all(self._project.child(*part) for part in parts):
+            raise ValueError(f"{path} is not a whole kit of MODO DRUM")
+        for part in self.parts:
+            for name, knob in self._knobs(part).items():
+                if isinstance(knob.kind, (_Number, _Fader)):
+                    try:
+                        sane = knob.kind.is_sane(knob.text())
+                    except ValueError:  # not a number
+                        sane = False
+                    if not sane:
+                        raise ValueError(f"{path} is damaged: its {name} is kept as {knob.text()!r}")
 
     def load(self, path: str | os.PathLike[str]) -> None:
         """Takes over the kit of a .mdrp file. Which notes play what stays."""

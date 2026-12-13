@@ -353,3 +353,17 @@ def test_edits_the_patch_of_the_effect(patch):
         assert surge.now == wrapped(patch) and surge.steps == ["kick"]
 
     asyncio.run(test())
+
+
+@pytest.mark.parametrize(("value", "taken"), [("nan", False), ("-inf", False), ("1.0e+16", True)])
+def test_refuses_files_with_broken_numbers(tmp_path, value, taken):
+    # Values out of range are in many of the patches Surge XT comes with.
+    data, old = INIT.read_bytes(), b'<a_osc1_pitch type="2" value="0.00000000000000"'
+    assert data.count(old) == 1
+    path = tmp_path / "broken.fxp"
+    path.write_bytes(data.replace(old, old.replace(b"0.00000000000000", value.ljust(16).encode())))
+    if taken:
+        assert Patch.open(path)["a_osc1_pitch"] == 1e16
+    else:
+        with pytest.raises(ValueError, match="broken.fxp is damaged: the value of its a_osc1_pitch"):
+            Patch.open(path)

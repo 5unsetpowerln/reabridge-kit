@@ -135,12 +135,22 @@ class Patch:
 
     @classmethod
     def open(cls, path: str | os.PathLike[str]) -> Patch:
-        """Reads an .fxp file."""
+        """Reads an .fxp file.
+
+        ValueError is raised if a value in it is infinite or not a number. Values out of range are
+        taken, as Surge XT does: many of the patches it comes with have some.
+        """
         data = Path(path).read_bytes()
         magic, _, kind, _, synthesizer, *_ = _FXP.unpack_from(data) if len(data) >= _FXP.size else (b"",) * 9
         if (magic, kind, synthesizer) != (b"CcnK", b"FPCh", b"cjs3"):
             raise ValueError(f"{os.fspath(path)} is not a patch file of Surge XT")
-        return cls(data[_FXP.size :])
+        patch = cls(data[_FXP.size :])
+        for element in patch._root.iter():
+            for key in ("value", "depth", "v"):  # of parameters, modulation and macros
+                text = element.get(key)
+                if text is not None and re.fullmatch(r"\s*[+-]?(nan|inf).*", text, re.IGNORECASE):
+                    raise ValueError(f"{os.fspath(path)} is damaged: the {key} of its {element.tag} is {text!r}")
+        return patch
 
     def save(self, path: str | os.PathLike[str]) -> None:
         """Writes a new .fxp file, which Surge XT can open too."""
