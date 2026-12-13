@@ -21,10 +21,11 @@ from typing import Any
 
 from reabridge import EffectState
 
-from . import lfo
+from . import lfo, wavetable
 
 Element = ElementTree.Element
 
+_WITH_WAVETABLE = ("Wavetable", "Window")  # the types of oscillators that have one
 _FLOAT = "2"  # Surge XT's number for the type of a parameter with a fraction
 _OSCILLATORS = 6  # three in each of the two scenes
 _HEADER = struct.Struct("<4s7I")  # "sub3", the size of the XML and of the wavetable of each oscillator
@@ -241,7 +242,7 @@ class Patch:
     def _change_type(self, name: str, number: int) -> None:
         oscillator = re.fullmatch(r"([ab])_osc(\d)_type", name)
         if oscillator:
-            self._wavetables["ab".index(oscillator[1]) * 3 + int(oscillator[2]) - 1] = b""
+            self._wavetables[self._oscillator(name.removesuffix("_type"))] = b""
         prefix = name.removesuffix("type") + ("param" if oscillator else "p")
         for element in [e for e in self._parameters if re.fullmatch(re.escape(prefix) + r"\d+", e.tag)]:
             self._parameters.remove(element)
@@ -401,6 +402,44 @@ class Patch:
             number = int(lfo[2]) - 1 + (6 if lfo[1] == "s" else 0)
             return 8 if self[f"{scene}_lfo{number}_shape"] == "Formula" else 3
         return 2 if source in ("rand_bi", "rand_uni") else 1
+
+    # Wavetables
+
+    def wavetable(self, name: str) -> wavetable.Wavetable | None:
+        """The wavetable of an oscillator, such as "a_osc1".
+
+        None if its type uses none, or if it has just been chosen: Surge XT then gives it one.
+        """
+        data = self._wavetables[self._oscillator(name)]
+        if self[name + "_type"] not in _WITH_WAVETABLE or not data:
+            return None
+        return wavetable.decode(data, self._extra(name).get("wavetable_display_name", ""))
+
+    def set_wavetable(self, name: str, new: wavetable.Wavetable) -> None:
+        """Gives an oscillator a wavetable, and makes its type Wavetable unless it is Window."""
+        if not isinstance(new, wavetable.Wavetable):
+            raise TypeError(f"{new!r} is not a Wavetable")
+        place = self._oscillator(name)
+        if self[name + "_type"] not in _WITH_WAVETABLE:
+            self[name + "_type"] = "Wavetable"
+        self._wavetables[place] = wavetable.encode(new)
+        extra = self._extra(name)
+        for old in [key for key in extra.attrib if key.startswith("wavetable_")]:  # such as the script that made it
+            del extra.attrib[old]
+        extra.set("wavetable_display_name", new.name)
+
+    def _oscillator(self, name: str) -> int:
+        self._about(name + "_type")
+        if not re.fullmatch(r"[ab]_osc\d", name):
+            raise ValueError(f"{name!r} is not an oscillator")
+        return "ab".index(name[0]) * 3 + int(name[-1]) - 1
+
+    def _extra(self, name: str) -> Element:
+        """Where patches keep what is no parameter of an oscillator."""
+        scene, number = divmod(self._oscillator(name), 3)
+        parent, tag = self._part("extraoscdata"), f"osc_extra_sc{scene}_osc{number}"
+        found = parent.find(tag)
+        return ElementTree.SubElement(parent, tag, scene=str(scene), osc=str(number)) if found is None else found
 
     # LFOs
 

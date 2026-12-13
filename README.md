@@ -69,6 +69,17 @@ The block is one step of the undo history. To hear the change, play or render th
   patch.set_lfo_shape("a_lfo1", MSEG((Segment(0.01, 1), Segment(0.3, 0.2)), end=0))  # once: 1 to 0.2 to 0
   patch.route("vlfo_2", "a_osc1_pitch", 12)
   ```
+- `patch.set_wavetable("a_osc1", ...)` gives an oscillator waves of your own, and `patch.wavetable()` reads
+  them. `Wavetable.open(path)` opens a `.wt` or `.wav` file, such as those Surge XT comes with:
+
+  ```python
+  import numpy as np
+  from reabridge_kit.surge_xt import Wavetable
+
+  t = np.arange(2048) / 2048
+  patch.set_wavetable("a_osc1", Wavetable(np.stack([np.sin(2 * np.pi * t), 1 - 2 * t]), "sine to saw"))
+  patch["a_osc1_param0"] = 0.5  # Morph: halfway from the first wave to the last
+  ```
 - `patch.load(path)` takes over the sound of a `.fxp` file and `patch.save(path)` writes one. Those files
   are on the machine the program runs on. `Patch.open(path)` reads one without REAPER.
   Surge XT converts files that an older version saved, as are most it comes with, only when it loads them.
@@ -76,7 +87,7 @@ The block is one step of the undo history. To hear the change, play or render th
 - `read_patch(synth)` gives the patch without changing anything.
 
 Surge XT does not check what it is given, so values out of range and modulation it does not have are
-refused here. The wavetables of an oscillator cannot be made yet, and are kept as they are.
+refused here.
 For the Airwindows effect, which is many effects in one, names and ranges are right only for the first of them.
 
 `parameters.json` holds what Surge XT's own Python module, surgepy, says of its parameters. For another

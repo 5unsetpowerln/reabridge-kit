@@ -3,9 +3,12 @@
 import asyncio
 import contextlib
 import re
+import struct
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile
 from reabridge import EffectState, Error
 
 from reabridge_kit.surge_xt import (
@@ -16,6 +19,7 @@ from reabridge_kit.surge_xt import (
     Routing,
     Segment,
     Steps,
+    Wavetable,
     edit_patch,
     patch_of,
     read_patch,
@@ -186,6 +190,59 @@ def test_refuses_lfo_shapes_surge_xt_would_fail_on(patch, lfo, shape, problem):
     with pytest.raises(ValueError, match=re.escape(problem)):
         patch.set_lfo_shape(lfo, shape)
     assert patch == Patch.open(INIT)
+
+
+SINE = np.sin(2 * np.pi * np.arange(64) / 64)
+
+
+def test_gives_oscillators_wavetables(patch):
+    waves = Wavetable(np.round([SINE * 16384, -SINE * 8192]) / 16384, "two sines")
+    assert patch.wavetable("a_osc1") is None
+    patch.set_wavetable("a_osc1", waves)
+    assert patch["a_osc1_type"] == "Wavetable" and patch.wavetable("a_osc1") == waves
+    patch["b_osc3_type"] = "Window"
+    assert patch.wavetable("b_osc3") is None
+    once = Wavetable(np.zeros((4, 8)), "silence", one_shot=True)
+    patch.set_wavetable("b_osc3", once)
+    again = Patch(patch.to_bytes())
+    assert again == patch and again["b_osc3_type"] == "Window"
+    assert again.wavetable("a_osc1") == waves and again.wavetable("b_osc3") == once
+    patch["a_osc1_type"] = "Sine"
+    assert patch.wavetable("a_osc1") is None and patch.wavetable("b_osc3") == once
+    with pytest.raises(ValueError, match="no parameter"):
+        patch.set_wavetable("a_osc4", waves)
+
+
+@pytest.mark.parametrize(
+    ("frames", "one_shot", "problem"),
+    [
+        (np.zeros((1, 100)), False, "power of 2"),
+        (np.zeros((1, 8192)), False, "power of 2"),
+        (np.zeros((513, 2)), False, "from 1 to 512"),
+        (np.zeros((0, 2)), False, "from 1 to 512"),
+        (np.zeros((3, 64)), True, "at least 4"),
+        (np.full((1, 64), np.nan), False, "from -1 to 1"),
+        (np.full((1, 64), 2.5), False, "from -1 to 1"),
+        (np.zeros((2, 2, 2)), False, "rows"),
+    ],
+)
+def test_refuses_wavetables_surge_xt_would_fail_on(frames, one_shot, problem):
+    with pytest.raises(ValueError, match=problem):
+        Wavetable(frames, one_shot=one_shot)
+
+
+def test_opens_wavetable_files(tmp_path):
+    (tmp_path / "a.wt").write_bytes(struct.pack("<4sIHH", b"vawt", 64, 2, 0) + np.tile(SINE, 2).astype("<f4").tobytes())
+    table = Wavetable.open(tmp_path / "a.wt")
+    assert table.name == "a" and table.frames.shape == (2, 64) and np.allclose(table.frames[1], SINE)
+
+    sound = tmp_path / "b.wav"
+    soundfile.write(sound, np.tile(SINE, 8), 48000, subtype="FLOAT")
+    table = Wavetable.open(sound, size=64)
+    assert table.frames.shape == (8, 64) and not table.one_shot and np.allclose(table.frames[7], SINE)
+    assert Wavetable.open(sound).one_shot and not Wavetable.open(sound).frames[-3:].any()
+    sound.write_bytes(sound.read_bytes() + b"clm " + struct.pack("<I", 7) + b"<!>0064" + bytes(1))
+    assert Wavetable.open(sound).frames.shape == (8, 64)
 
 
 def test_sets_macros(patch):
