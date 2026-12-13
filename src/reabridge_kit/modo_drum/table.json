@@ -1,38 +1,11 @@
 {
  "models": {
-  "Cymbal": [
-   "Bell10_Elegance",
-   "Bell10_IK",
-   "China18_Custom",
-   "China18_Elegance",
-   "China18_IK",
-   "China18_Vintage",
-   "China20_Elegance",
-   "China20_IK",
-   "Crash16_2022",
-   "Crash16_Custom",
+  "Slot10Cymbal": [
    "Crash16_EFX1",
    "Crash16_EFX2",
-   "Crash16_EFX3",
-   "Crash16_Elegance",
-   "Crash16_IK",
-   "Crash16_IKX",
-   "Crash16_Vintage",
-   "Crash17_IK",
-   "Crash18_2022",
-   "Crash18_Custom",
-   "Crash18_Elegance",
-   "Crash18_IK",
-   "Crash18_IKX",
-   "Crash18_Vintage",
-   "Crash19_Elegance",
-   "Crash20_IK",
-   "Crash20_Vintage",
-   "Splash10_Elegance",
-   "Splash10_IK",
-   "Splash10_Vintage"
+   "Crash16_EFX3"
   ],
-  "Kick": [
+  "Slot11LeftKick": [
    "Kick_BlackOyster",
    "Kick_BritCustom",
    "Kick_Bubinga",
@@ -46,6 +19,16 @@
    "Kick_RockCustom",
    "Kick_Silver",
    "Kick_Studio"
+  ],
+  "Slot12Cymbal": [
+   "China20_Elegance",
+   "China20_IK"
+  ],
+  "Slot13Cymbal": [
+   "China18_Custom",
+   "China18_Elegance",
+   "China18_IK",
+   "China18_Vintage"
   ],
   "Slot14Snare": [
    "Snare_BlackOyster",
@@ -115,6 +98,10 @@
    "FloorTom1_Silver",
    "FloorTom1_Studio"
   ],
+  "Slot21Cymbal": [
+   "Bell10_Elegance",
+   "Bell10_IK"
+  ],
   "Slot22Tom0": [
    "Tom0_BlackOyster",
    "Tom0_BritCustom",
@@ -145,6 +132,31 @@
    "Tom1_Silver",
    "Tom1_Studio"
   ],
+  "Slot2Cymbal": [
+   "Crash16_2022",
+   "Crash16_Custom",
+   "Crash16_Elegance",
+   "Crash16_IK",
+   "Crash16_IKX",
+   "Crash16_Vintage"
+  ],
+  "Slot3Cymbal": [
+   "Crash18_2022",
+   "Crash18_Custom",
+   "Crash18_Elegance",
+   "Crash18_IK",
+   "Crash18_IKX",
+   "Crash18_Vintage"
+  ],
+  "Slot4Cymbal": [
+   "Splash10_Elegance",
+   "Splash10_IK",
+   "Splash10_Vintage"
+  ],
+  "Slot5Cymbal": [
+   "Crash20_IK",
+   "Crash20_Vintage"
+  ],
   "Slot6Ride": [
    "Ride20_2022",
    "Ride22_Elegance",
@@ -152,6 +164,25 @@
    "Ride22_Vintage",
    "Ride24_Custom",
    "Ride24_IKX"
+  ],
+  "Slot8RightKick": [
+   "Kick_BlackOyster",
+   "Kick_BritCustom",
+   "Kick_Bubinga",
+   "Kick_Djentleman",
+   "Kick_Extreme",
+   "Kick_Grungy",
+   "Kick_Jazzy",
+   "Kick_Metal",
+   "Kick_Plexi",
+   "Kick_Reference",
+   "Kick_RockCustom",
+   "Kick_Silver",
+   "Kick_Studio"
+  ],
+  "Slot9Cymbal": [
+   "Crash17_IK",
+   "Crash19_Elegance"
   ],
   "SlotClap": [
    "Clap"

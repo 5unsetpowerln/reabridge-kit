@@ -40,7 +40,7 @@ def slot(part, type_):
         model = f"{kind}_Studio"
     else:
         values = {"Damp": "0.0", "Tuning": "5.0"}
-        model = _table()["models"].get(type_, _table()["models"]["Cymbal"])[0]
+        model = _table()["models"][type_][0]
     sends = dict.fromkeys(("roomGain", "OHGain", "buzzSendTomGain", "buzzSendSnareGain"), "-10.0")
     return node(type_, node("ELEMENT", node("PARAMETERS", **values), referencedElementId=model, **sends), strip(), isEnabled="1")
 
@@ -99,7 +99,7 @@ def test_shows_values_as_modo_drum_does(kit):
         ("kick_head_damp", 25, "2.5"),
         ("snare_edge", "Rounded", "2"),
         ("snare_model", "Metal", "Snare_Metal"),
-        ("cymbal2_model", "Crash17_IK", "Crash17_IK"),
+        ("cymbal5_model", "Crash17_IK", "Crash17_IK"),
         ("kick_volume", 6, "1.99526"),
         ("kick_volume", -math.inf, "0"),
         ("kick_output", "Bus 1", "1"),
@@ -128,6 +128,7 @@ def test_keeps_values_as_modo_drum_does(kit, name, value, kept):
         ("kick_volume", 12),
         ("kick_model", "Nope"),
         ("kick_model", "Kick_Studio"),
+        ("cymbal1_model", "Crash17_IK"),  # only another place has it
         ("kick_output", "Bus 2"),
         ("snare_eq1_gain", 1000000),
         ("snare_fx1", "Nope"),

@@ -368,9 +368,7 @@ class Kit:
 
     @staticmethod
     def _models(part: str) -> _Choice:
-        slot = _DRUMS[part]
-        models = _table()["models"]
-        names = models.get(slot) or models["Cymbal" if slot.endswith("Cymbal") else "Kick"]
+        names = _table()["models"][_DRUMS[part]]
         if part in _SIZES or part == "hihat":  # Kick_Studio, Tom0_Studio: only the last part tells something
             return _Choice({name.partition("_")[2]: name for name in names})
         return _Choice({name: name for name in names})

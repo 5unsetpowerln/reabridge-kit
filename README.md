@@ -129,6 +129,8 @@ The block is one step of the undo history. Names and units are those of MODO DRU
 - `kit.parameters("kick")` tells the settings of a part, or of all whose names begin so: their value, range,
   steps, unit and choices. `kit.parts` tells the parts: the drums, `toms` (the sticks, and whether the toms
   are linked), and the rest of the mixer: `overhead`, `room`, `fx1`, `fx2`, `bus1` and on, `master`.
+- Each of the nine cymbals has models of its own: `cymbal1` the 16-inch crashes, `cymbal2` the 18-inch ones and
+  so on. `kit.parameters("cymbal1_model")` tells them.
 - `kit.notes` tells which MIDI note plays what.
 - `kit.load(path)` takes over the kit of a `.mdrp` file, which MODO DRUM keeps in
   `Documents/IK Multimedia/MODO DRUM/PresetsGlobal`. `Kit.open(path)` reads one without REAPER. Both

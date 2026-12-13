@@ -51,11 +51,9 @@ def main(presets: pathlib.Path) -> None:
                 for name, value in found.attrib.items():
                     if re.fullmatch(r"[-+.\de]+", value):
                         strips[f"{node} {name}"].add(float(value))
-    kinds = collections.defaultdict(set)  # slots of the same kind hold the same drums
-    for slot, names in models.items():
-        kinds["Cymbal" if slot.endswith("Cymbal") else "Kick" if slot.endswith("Kick") else slot] |= names
     table = {
-        "models": {kind: sorted(names) for kind, names in sorted(kinds.items())},
+        # By their place: MODO DRUM has other cymbals for each, and silently puts one of those where another is asked for.
+        "models": {slot: sorted(names) for slot, names in sorted(models.items())},
         "rooms": sorted(rooms),
         # For each knob: the lowest and highest value in the kits, the most common one, and whether it has steps.
         "effects": {
