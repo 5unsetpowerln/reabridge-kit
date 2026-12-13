@@ -9,6 +9,17 @@ Install it together with reabridge, which is not on PyPI:
 pip install "git+file:///path/to/reabridge#subdirectory=python" "git+file:///path/to/reabridge-kit"
 ```
 
+What it changes inside of a synthesizer depends on how that keeps its sound, which another version may do
+differently. These were tried:
+
+| | Version | With |
+|---|---|---|
+| Surge XT (VST3) | 1.3.4 | REAPER 7.86 on Linux and Windows |
+| MODO DRUM (VST3) | 1.5.0 | REAPER 7.86 on Windows |
+
+With another version, try it on a copy of your project first. MODO DRUM does not tell its version to
+REAPER, so no warning is given. On Windows it is in the properties of `MODO DRUM.vst3`.
+
 ## Comparing two sounds hit by hit
 
 For telling in numbers why one kick (or snare, or bass note) sounds heavier than another:
