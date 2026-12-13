@@ -47,6 +47,8 @@ _SIZES = {
     "floortom1": ((14, 16, 0.5), (13, 16, 1)),
     "floortom2": ((18, 20, 0.5), (15, 18, 1)),
 }
+# At 24 inches MODO DRUM lets out a burst as loud as can be, every few times it starts to play.
+_DEEPEST_KICK = (23, "deeper ones make MODO DRUM burst out at times")
 _STICKS = ("No Tip", "Teardrop Nylon", "Teardrop Wood")
 _EQ_TYPES = ("Hi Pass", "Low Shelf", "Bell", "Hi Shelf", "Low Pass")
 _SWITCHES = ("FastAttack", "Hard", "Exp")
@@ -80,9 +82,13 @@ class _Number:
         unit: str = "",
         stored: tuple[float, float] | None = None,
         step: float | None = None,
+        limit: tuple[float, str] | None = None,
     ) -> None:
-        self.low, self.high, self.unit, self.step = low, high, unit, step
+        """limit is the highest value to take when that is not high, and why."""
+        self.low, self.high, self.unit, self.step = low, limit[0] if limit else high, unit, step
+        self._why = limit[1] if limit else ""
         self._from, self._to = stored or (low, high)
+        self._span = high - low
 
     def is_sane(self, text: str) -> bool:
         # Kits that come with MODO DRUM go past the range by up to a third of it.
@@ -91,16 +97,16 @@ class _Number:
 
     def read(self, text: str) -> float:
         part = (float(text) - self._from) / (self._to - self._from)
-        value = self.low + part * (self.high - self.low)
+        value = self.low + part * self._span
         if self.step:  # MODO DRUM rounds too, such as the sizes in kits of older versions
             value = self.low + math.floor((value - self.low) / self.step + 0.5) * self.step
         return round(value, 4)
 
     def write(self, name: str, value: Value) -> str:
-        _check_number(name, value, self.low, self.high, self.unit)
+        _check_number(name, value, self.low, self.high, self.unit, self._why)
         if self.step and abs((value - self.low) / self.step - round((value - self.low) / self.step)) > 1e-6:
             raise ValueError(f"{name} goes in steps of {self.step:g} from {self.low:g}, not {value}")
-        part = (value - self.low) / ((self.high - self.low) or 1)
+        part = (value - self.low) / (self._span or 1)
         return f"{self._from + part * (self._to - self._from):.15f}"
 
 
@@ -164,11 +170,11 @@ def _is_same_number(a: str, b: str) -> bool:
         return False
 
 
-def _check_number(name: str, value: Value, low: float, high: float, unit: str) -> None:
+def _check_number(name: str, value: Value, low: float, high: float, unit: str, why: str = "") -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{name} is a number, not {value!r}")
     if not low <= value <= high:  # nor NaN
-        raise ValueError(f"{name} goes from {low:g} to {high:g} {unit}".rstrip() + f", not {value}")
+        raise ValueError(f"{name} goes from {low:g} to {high:g} {unit}".rstrip() + f", not {value}" + (f": {why}" if why else ""))
 
 
 @dataclass(frozen=True)
@@ -396,7 +402,10 @@ class Kit:
             "head_volume": (level, "BatterVolume"),
             "edge": (_numbered("Point", "Sharp", "Rounded"), "ShellEdgeType"),
             "diameter": (_Number(small, large, "inches", (0, 10), step), "ShellDiameter"),
-            "depth": (_Number(shallow, deep, "inches", (0, 10), depth_step), "ShellWidth" if kick else "ShellHeight"),
+            "depth": (
+                _Number(shallow, deep, "inches", (0, 10), depth_step, limit=_DEEPEST_KICK if kick else None),
+                "ShellWidth" if kick else "ShellHeight",
+            ),
             "resonant_volume": (level, "CarryVolume"),
         }
         if part == "snare":

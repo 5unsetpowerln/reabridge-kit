@@ -146,6 +146,10 @@ have the value it begins with, also when REAPER loads it again. Changing any kno
 DRUM take all knobs of that one, so it may change more than that knob, and `kit.load` does so for the whole kit: the kit it
 comes with gets about 7 dB louder. Effects that are not touched stay as they sound.
 
+**Kicks are at most 23 inches deep here.** MODO DRUM goes to 24, but then lets out a very loud burst now and then
+when it starts to play, so 24 is refused. Many of the kits that come with MODO DRUM have such a kick. `kit.load`
+takes it as it is, so make it shallower afterwards.
+
 **Toms that differ do not survive opening the project again.** While `toms_linked` is True, as in a new MODO DRUM,
 a change to one tom goes to all. After setting it to False each tom can have its own head, shell and
 sends to the room, but MODO DRUM itself makes them all the same when REAPER loads it again. Their model,

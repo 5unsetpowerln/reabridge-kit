@@ -124,6 +124,8 @@ def test_keeps_values_as_modo_drum_does(kit, name, value, kept):
     [
         ("kick_diameter", 40),
         ("kick_diameter", 20.5),
+        ("kick_depth", 24),  # MODO DRUM has it, but bursts
+        ("kick2_depth", 24),
         ("kick_head_damp", math.nan),
         ("kick_volume", 12),
         ("kick_model", "Nope"),
@@ -138,6 +140,15 @@ def test_keeps_values_as_modo_drum_does(kit, name, value, kept):
 def test_refuses_what_modo_drum_does_not_have(kit, name, value):
     with pytest.raises(ValueError, match=name):
         kit[name] = value
+
+
+def test_reads_a_kick_as_deep_as_it_is(kit):
+    knob = kit._knob("kick_depth")
+    knob.node[knob.key] = "10"
+    assert kit["kick_depth"] == 24
+    assert kit.parameters("kick_depth")[0].high == 23
+    kit["kick_depth"] = 23
+    assert float(knob.text()) == pytest.approx(10 * 11 / 12)
 
 
 def test_refuses_other_types_and_names(kit):
