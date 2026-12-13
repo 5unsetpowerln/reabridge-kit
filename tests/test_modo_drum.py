@@ -6,7 +6,7 @@ import pytest
 from reabridge import EffectState
 
 from reabridge_kit.modo_drum import Kit, kit_of, state_with
-from reabridge_kit.modo_drum.kit import _DRUMS, _SIZES, _table
+from reabridge_kit.modo_drum.kit import _DRUMS, _SIZES, _children, _table
 from reabridge_kit.modo_drum.state import Node, _node_bytes
 
 NAME = "VST3i: MODO DRUM (IK Multimedia) (32 out)"
@@ -189,6 +189,27 @@ def test_puts_effects_into_the_mixer(kit):
         kit["snare_fx2_ratio"] = 1.5
     kit["snare_fx2"] = "None"
     assert "snare_fx2_on" not in kit
+
+
+def test_spells_the_effects_it_changes_as_modo_drum_never_does(kit):
+    knobs = kit._strip("kick").child("EFFECT", "PARAMETERS")
+    for name, text in (("Band1Enable", "1"), ("Band2Enable", "1.00000000000000000000"), ("Band2Freq", "320.5")):
+        knobs[name] = text
+    untouched = dict(kit._strip("snare").child("EFFECT", "PARAMETERS").values)
+    kit["kick_eq1_on"] = True
+    assert knobs["Band1Enable"] == knobs["Band2Enable"] == "1." + 21 * "0"
+    assert knobs["Band2Freq"] == "320.5" + 20 * "0"
+    kit["kick_eq2_gain"] = 3
+    assert knobs["Band2Gain"] == "3." + 21 * "0"
+    knobs["Band3Enable"], knobs["Band3Process"] = "1", "0"  # a band switched off but still there
+    assert kit["kick_eq3_on"] is False
+    kit["kick_eq3_on"] = True
+    assert kit["kick_eq3_on"] is True and float(knobs["Band3Process"]) == 1
+    assert kit._strip("snare").child("EFFECT", "PARAMETERS").values == untouched
+    kit["snare_fx1"] = "Comp"
+    kit["snare_fx1_on"] = True
+    comp = _children(kit._strip("snare"), "EFFECT_LIST")[0].child("PARAMETERS")
+    assert all(len(comp[key].partition(".")[2]) == 21 for key in comp.values)
 
 
 def test_every_setting_takes_back_its_value(kit):

@@ -8,7 +8,9 @@ import json
 import math
 import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from reabridge import EffectState
@@ -175,13 +177,20 @@ class _Knob:
     node: Node
     key: str
     also: tuple[tuple[Node, str], ...] = ()  # other places that hold the same
+    effect: Node | None = None  # the one in the mixer it belongs to
+    bypass: str | None = None  # a second switch beside this one, without which it does nothing
 
     def text(self) -> str:
-        return self.node[self.key]
+        bypassed = self.bypass in self.node and float(self.node[self.bypass]) == 0
+        return "0" if bypassed else self.node[self.key]
 
     def set_text(self, text: str) -> None:
         for node, key in ((self.node, self.key), *self.also):
             node[key] = text
+        if self.bypass:
+            self.node[self.bypass] = "1"
+        if self.effect:
+            _spell_anew(self.effect)
 
 
 class Kit:
@@ -228,6 +237,8 @@ class Kit:
     def load(self, path: str | os.PathLike[str]) -> None:
         """Takes over the kit of a .mdrp file. Which notes play what stays."""
         self._project = Kit.open(path)._project
+        for effect in _effects(self._project):
+            _spell_anew(effect)
 
     @property
     def name(self) -> str:
@@ -443,7 +454,7 @@ class Kit:
                 knobs[f"send{i}_on"] = _Knob(_Switch(), send, "sendEnabled")
                 knobs[f"send{i}"] = _Knob(_Number(-90, 6, "dB"), send, "gain")
         if equalizer := strip.child("EFFECT"):
-            knobs["eq_on"] = _Knob(_Switch(), equalizer, "effectEnabled")
+            knobs["eq_on"] = _Knob(_Switch(), equalizer, "effectEnabled", effect=equalizer)
             q, shelf_q = (_Number(*_table()["effects"]["Equalizer"][key][:2]) for key in ("Q", "ShelfQ"))
             for band in range(1, 9):
                 for name, kind, key in (
@@ -454,15 +465,21 @@ class Kit:
                     ("q", q, "Q"),
                     ("shelf_q", shelf_q, "ShelfQ"),
                 ):
-                    knobs[f"eq{band}_{name}"] = _Knob(kind, equalizer.child("PARAMETERS"), f"Band{band}{key}")
+                    knobs[f"eq{band}_{name}"] = _Knob(
+                        kind,
+                        equalizer.child("PARAMETERS"),
+                        f"Band{band}{key}",
+                        effect=equalizer,
+                        bypass=f"Band{band}Process" if name == "on" else None,
+                    )
         types = _Choice({"None": ""} | {name: name for name in _table()["effects"] if name != "Equalizer"})
         for i, effect in enumerate(_children(strip, "EFFECT_LIST"), 1):
             knobs[f"fx{i}"] = _Knob(types, effect, "effectId")
             if effect["effectId"]:
-                knobs[f"fx{i}_on"] = _Knob(_Switch(), effect, "effectEnabled")
+                knobs[f"fx{i}_on"] = _Knob(_Switch(), effect, "effectEnabled", effect=effect)
                 for key, (low, high, _, steps) in _table()["effects"].get(effect["effectId"], {}).items():
                     kind = _Switch() if key in _SWITCHES else _fixed_or_number(low, high, steps)
-                    knobs[f"fx{i}_{_snake(key)}"] = _Knob(kind, effect.child("PARAMETERS"), key)
+                    knobs[f"fx{i}_{_snake(key)}"] = _Knob(kind, effect.child("PARAMETERS"), key, effect=effect)
         return knobs
 
     @staticmethod
@@ -475,6 +492,25 @@ class Kit:
         knobs.values.clear()
         for key, (_, _, usual, _) in _table()["effects"].get(type_, {}).items():
             knobs[key] = repr(usual)
+        _spell_anew(effect)
+
+
+def _effects(node: Node) -> Iterator[Node]:
+    if node.type == "EFFECT":
+        yield node
+    for child in node.children:
+        yield from _effects(child)
+
+
+def _spell_anew(effect: Node) -> None:
+    """Writes the numbers of an effect as MODO DRUM never does, which makes it take them.
+
+    When MODO DRUM loads a kit, it leaves out the knobs of effects whose text is the very one a new
+    MODO DRUM begins with, and plays without them. It writes up to 20 decimals.
+    """
+    knobs = effect.child("PARAMETERS")
+    for key in knobs.values if knobs else ():
+        knobs[key] = f"{Decimal(knobs[key]):.21f}"
 
 
 def _children(node: Node, type_: str) -> list[Node]:

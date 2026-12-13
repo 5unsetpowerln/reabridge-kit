@@ -141,6 +141,11 @@ MODO DRUM plays the mixer's values however extreme they are, and can stay silent
 loaded again, so values out of range are refused here. It does not tell the ranges of its effects: they go only as far as
 in the kits it comes with. The effect Chorus, saving `.mdrp` files and adding buses are not covered.
 
+**A new MODO DRUM does not play all that it shows.** It leaves out knobs of the effects and equalizers that still
+have the value it begins with, also when REAPER loads it again. Changing any knob of an effect here makes MODO
+DRUM take all knobs of that one, so it may change more than that knob, and `kit.load` does so for the whole kit: the kit it
+comes with gets about 7 dB louder. Effects that are not touched stay as they sound.
+
 **Toms that differ do not survive opening the project again.** While `toms_linked` is True, as in a new MODO DRUM,
 a change to one tom goes to all. After setting it to False each tom can have its own head, shell and
 sends to the room, but MODO DRUM itself makes them all the same when REAPER loads it again. Their model,
