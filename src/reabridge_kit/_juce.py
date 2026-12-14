@@ -96,6 +96,24 @@ def wrap(before: bytes, root: Node, after: bytes, old: bytes) -> bytes:
     return bytes(header) + tree + after
 
 
+# JUCE's MemoryBlock::toBase64Encoding: the count of the bytes, and 6 bits for each character, the lowest first.
+
+_DIGITS = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+
+def from_base64(text: str) -> bytes:
+    size, dot, digits = text.partition(".")
+    if not dot:
+        raise ValueError("this is not base 64 as JUCE writes it")
+    bits = sum(_DIGITS.index(digit) << 6 * i for i, digit in enumerate(digits))
+    return (bits & (1 << 8 * int(size)) - 1).to_bytes(int(size), "little")
+
+
+def to_base64(data: bytes) -> str:
+    bits = int.from_bytes(data, "little")
+    return f"{len(data)}." + "".join(_DIGITS[bits >> 6 * i & 63] for i in range((8 * len(data) + 5) // 6))
+
+
 # JUCE's ValueTree::writeToStream. A number is the count of its bytes, with the sign in the top bit, and the bytes.
 
 

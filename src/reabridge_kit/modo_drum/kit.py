@@ -16,7 +16,7 @@ from pathlib import Path
 from reabridge import EffectState
 
 from .._juce import Node, wrap
-from .._settings import Parameter, Value, check_choice, check_number, check_switch
+from .._settings import Parameter, Value, check_choice, check_number, check_switch, describe
 from .state import read_preset, unwrap
 
 _DRUMS = {
@@ -278,9 +278,7 @@ class Kit:
                 continue
             for name, knob in self._knobs(part).items():
                 if name.startswith(start):
-                    kind = knob.kind
-                    details = {key: getattr(kind, key) for key in ("low", "high", "step", "unit", "choices") if hasattr(kind, key)}
-                    found.append(Parameter(name, kind.read(knob.text()), **details))
+                    found.append(describe(name, knob.kind.read(knob.text()), knob.kind))
         return found
 
     def toms_are_same(self) -> bool:

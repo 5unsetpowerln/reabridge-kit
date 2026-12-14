@@ -16,9 +16,10 @@ differently. These were tried:
 |---|---|---|
 | Surge XT (VST3) | 1.3.4 | REAPER 7.86 on Linux and Windows |
 | MODO DRUM (VST3) | 1.5.0 | REAPER 7.86 on Windows |
+| MODO BASS 2 (VST3) | 2.0.5 | REAPER 7.86 on Windows |
 
-With another version, try it on a copy of your project first. MODO DRUM does not tell its version to
-REAPER, so no warning is given. On Windows it is in the properties of `MODO DRUM.vst3`.
+With another version, try it on a copy of your project first. MODO DRUM and MODO BASS 2 do not tell
+their version to REAPER, so no warning is given. On Windows it is in the properties of their `.vst3` files.
 
 ## Comparing two sounds hit by hit
 
@@ -157,6 +158,48 @@ volume and the rest of the mixer are kept. Unlinking the toms and changing one i
 steps of the undo history.
 
 `table.json` holds what the kits that come with MODO DRUM use. Make it again with `tools/modo_drum_table.py`.
+
+## Making bass sounds with MODO BASS 2
+
+REAPER shows none of the knobs of [MODO BASS 2](https://www.ikmultimedia.com/products/modobass2/) either.
+`reabridge_kit.modo_bass` changes the instrument, how it is played, its strings and pickups, the amplifier and the pedals:
+
+```python
+from reabridge_kit.modo_bass import edit_bass
+
+async with edit_bass(project, synth, "a picked metal bass") as bass:  # synth is a reabridge Effect
+    bass["model"] = "Metal Bass"     # with its own pickups, circuit, strings and fingerboard
+    bass["play_style"] = "PICK"
+    bass["pluck_position"] = 4       # inches from the bridge
+    bass["muting"] = 15
+    bass["amp"] = "Tube"
+    bass["amp_gain"] = 6
+    bass["stomp1"] = "Distortion"
+    bass["stomp1_on"] = True
+    bass["stomp1_drive"] = 3
+```
+
+The block is one step of the undo history. Names, choices and units are those of MODO BASS 2's window.
+
+- `bass.parameters()` tells the settings: their value, range, steps, unit and choices, or those whose names begin with
+  `bass.parameters("string")`. They depend on the model: the double basses, `Studio Upright` and `Rockabilly`, have
+  microphones instead of pickups, and some settings that differ. Those of the amplifier (`amp_...`) and the four pedals
+  (`stomp1_...` to `stomp4_...`) depend on what `amp` and `stomp1` are.
+- Setting `model` also sets what belongs to that instrument, so set the model first. `tone` works while
+  `circuit` is `Passive`, and `bass`, `middle` and `treble` while it is `Active`.
+- `bass.controls` tells what plays the articulations, such as the key to hold for `harmonics` or `ghost_mode`, and
+  `bass.assign("harmonics", Control("KS", 29))` changes that. `KS` is a key and `CC` a controller.
+- `bass.load(path)` takes over a `.mb2` file, which MODO BASS 2 keeps in `Documents/IK Multimedia/MODO BASS 2/Presets`.
+  `Bass.open(path)` reads one without REAPER.
+- `read_bass(synth)` gives the bass without changing anything.
+
+**MODO BASS 2 sounds an octave lower than the notes.** The lowest string of a bass with 4 strings, 41 Hz, is the MIDI
+note 40, and with 5 or 6 strings it is 35. Lower notes are keys for articulations.
+
+When REAPER loads MODO BASS 2, it overlooks a pickup volume or `tone` of 0 and plays as at 10. So 0 is kept as 0.01
+here, which sounds like 0. One set to 0 in the window is not mended.
+
+The patterns, and saving `.mb2` files, are not covered.
 
 ## Development
 
