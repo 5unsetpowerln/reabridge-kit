@@ -17,8 +17,9 @@ differently. These were tried:
 | Surge XT (VST3) | 1.3.4 | REAPER 7.86 on Linux and Windows |
 | MODO DRUM (VST3) | 1.5.0 | REAPER 7.86 on Windows |
 | MODO BASS 2 (VST3) | 2.0.5 | REAPER 7.86 on Windows |
+| AmpliTube 5 (VST3) | 5.11.0 | REAPER 7.86 on Windows |
 
-With another version, try it on a copy of your project first. MODO DRUM and MODO BASS 2 do not tell
+With another version, try it on a copy of your project first. MODO DRUM, MODO BASS 2 and AmpliTube 5 do not tell
 their version to REAPER, so no warning is given. On Windows it is in the properties of their `.vst3` files.
 
 ## Comparing two sounds hit by hit
@@ -200,6 +201,63 @@ When REAPER loads MODO BASS 2, it overlooks a pickup volume or `tone` of 0 and p
 here, which sounds like 0. One set to 0 in the window is not mended.
 
 The patterns, and saving `.mb2` files, are not covered.
+
+## Making guitar and bass sounds with AmpliTube 5
+
+[AmpliTube 5](https://www.ikmultimedia.com/products/amplitube5/) shows REAPER 16 parameters that nothing is assigned to.
+`reabridge_kit.amplitube` changes the pedals, the amplifiers, the cabinets with their microphones, and the mixer:
+
+```python
+from reabridge_kit.amplitube import edit_rig
+
+async with edit_rig(project, effect, "a crunchy guitar") as rig:  # effect is a reabridge Effect
+    rig["layout"] = "one amp"
+    rig["pedal1"] = "OverScream"        # with the settings it first has in AmpliTube 5
+    rig["pedal1_drive"] = 3
+    rig["amp1"] = "Brit 8000"
+    rig["amp1_pre_amp"] = 6
+    rig["amp1_loop1"] = "Digital Delay"
+    rig["cabinet1"] = "4x12 Closed Vintage"
+    rig["cabinet1_mic1"] = "Ribbon 121"
+    rig["cabinet1_mic1_distance"] = 0.3
+    rig["cabinet1_room_level"] = -20    # decibels
+```
+
+The block is one step of the undo history. The gear has the names of AmpliTube 5's window.
+
+- `rig.parameters()` tells the settings: their value, range, steps, unit and choices, or those whose names begin with
+  `rig.parameters("amp1")`. They depend on the layout and on the gear. The knobs have the names AmpliTube 5 keeps them
+  under, which are nearly those in the window; a delay follows `bpm_meter` while `bpm_sync` is on.
+- `layout` is `one amp`, `one amp, two cabinets`, `two amps`, `three amps` or `two inputs`, which has an amplifier for the
+  left and another for the right. Set it first, as it decides which places there are. The sound goes through them in this
+  order, and those of an amplifier or cabinet are there for each:
+
+  | Places | Where |
+  |---|---|
+  | `pedal1` to `pedal6` | at the input (`right_pedal1` to `right_pedal6` at the right one of two) |
+  | `stereo1` to `stereo3` | after the sound is split, with more than one amplifier |
+  | `amp1_pedal1` to `amp1_pedal6`, `amp1`, `amp1_loop1` to `amp1_loop4` | at an amplifier |
+  | `cabinet1`, `cabinet1_effect1`, `cabinet1_effect2` | at a cabinet |
+  | `di_effect1`, `di_effect2` | on the sound without an amplifier, heard while `di_mute` is off |
+  | `master1` to `master6` | at the end |
+
+  Any effect fits in any of them, and `Empty` takes it out. `pedal1_on`, `amp1_on` and `cabinet1_on` switch them.
+- A cabinet comes with the speakers the presets of AmpliTube 5 mostly have in it. `cabinet1_speaker1` and the others are
+  there if they can be changed, which is so with 12-inch speakers.
+- The mixer has `_level`, `_pan`, `_mute`, `_solo` and `_phase` for `cabinet1_mic1`, `cabinet1_mic2`, `cabinet1` and `di`,
+  and `_width` instead of `_pan` for `cabinet1_room`.
+- `rig.load(path)` takes over a `.at5p` file, which AmpliTube 5 keeps in `Documents/IK Multimedia/AmpliTube 5/Presets`.
+  `Rig.open(path)` reads one without REAPER. Presets of older versions (`.at4p`, and some of the `.at5p`) are refused.
+- `read_rig(effect)` gives the rig without changing anything.
+
+**The first seconds of `project.render()` lack the sound of the microphones.** AmpliTube 5 prepares a cabinet for some
+seconds after the project is opened, and REAPER does not wait for it. With one instance about four seconds of music were
+almost silent. Nothing is missing when you render in the REAPER the project is open in.
+
+The four X-GEAR pedals, TONEX and cabinets of your own (`Custom IR`) stay as they are when a preset has them, but cannot
+be put in or set here. The tuner, the noise gate at the input, MIDI assignments and saving `.at5p` files are not covered.
+
+`table.json` holds the gear with its knobs, as AmpliTube 5 told them. Make it again with `tools/amplitube_table.py`.
 
 ## Development
 
