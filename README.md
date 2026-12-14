@@ -279,7 +279,7 @@ The block is one step of the undo history.
 - `cabinet_mic1_solo` and the like, `cabinet_mute` and `cabinet_solo` change the mutes of the four sources as the
   buttons do. The end of the last solo ends all the mutes.
 - `guitar.set_controller(20, "cabinet_volume")` lets the MIDI controller 20 move a setting from one end to the other,
-  and `guitar.controllers` tells what is assigned.
+  and `guitar.controllers` tells what is assigned. A controller moves one setting, and `None` takes it away.
 - `read_guitar(synth)` gives the guitar without changing anything.
 
 **Notes.** The notes 40 to 86 sound as written. The manual calls them E1 to D5, an octave lower than REAPER. Those below

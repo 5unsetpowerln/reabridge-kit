@@ -484,11 +484,11 @@ def test_playing_with_reaper_takes_its_tempo():
 
 def test_controllers():
     guitar = guitar_of(state())
-    assert guitar.controllers == {7: ("volume",)}
-    guitar.set_controller(20, "cabinet_volume", "capo")
-    guitar.set_controller(7)
-    changed = after(guitar)
-    assert set(changed.controllers[20]) == {"cabinet_volume", "capo"} and 7 not in changed.controllers
+    assert guitar.controllers == {7: "volume"}
+    guitar.set_controller(20, "cabinet_volume")
+    guitar.set_controller(20, "capo")
+    guitar.set_controller(7, None)
+    assert after(guitar).controllers == {20: "capo"}
     data = state_with(state(), guitar).data
     assert b'ID="25" Parameter="M-Capo"' in data and b'ID="4" Parameter="M-Pitch Bend"' in data
     with pytest.raises(ValueError):

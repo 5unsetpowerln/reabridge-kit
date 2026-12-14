@@ -541,38 +541,31 @@ class Guitar:
         return self._patterns
 
     @property
-    def controllers(self) -> dict[int, tuple[str, ...]]:
+    def controllers(self) -> dict[int, str]:
         """What each MIDI controller moves from one end to the other, by its number.
 
         Settings of amplifiers other than the one in use are called as Ample Guitar SC keeps them.
         """
         names = {key: name for name, (key, _) in self._settings().items()}
-        result: dict[int, tuple[str, ...]] = {}
-        for element in self._root.findall("Control"):
-            number, key = int(element.get("ID")) - _FIRST_CONTROLLER, element.get("Parameter")
-            if number >= 0:
-                result[number] = (*result.get(number, ()), names.get(key, key))
-        return result
+        kept = {int(e.get("ID")) - _FIRST_CONTROLLER: e.get("Parameter") for e in self._root.findall("Control")}
+        return {number: names.get(key, key) for number, key in kept.items() if number >= 0}
 
-    def set_controller(self, number: int, *names: str) -> None:
-        """Lets a MIDI controller move these settings, in place of those it moved. Without any, it moves nothing.
+    def set_controller(self, number: int, name: str | None) -> None:
+        """Lets a MIDI controller move a setting, in place of the one it moved. None lets it move nothing.
 
         guitar.set_controller(20, "cabinet_volume")
         """
         check_number("the number of a MIDI controller", number, 0, 127, step=1)
-        keys = []
-        for name in names:
-            key, kind = self._setting(name)
-            if key in _ELEMENTS:
-                raise ValueError(f"a MIDI controller cannot move {name}")
-            keys.append(key)
+        key = None if name is None else self._setting(name)[0]
+        if key in _ELEMENTS:
+            raise ValueError(f"a MIDI controller cannot move {name}")
         id_ = str(int(number) + _FIRST_CONTROLLER)
         elements = [element for element in self._root if element.tag == "Control"]
         place = list(self._root).index(elements[0]) if elements else len(self._root)
         for element in elements:
             if element.get("ID") == id_:
                 self._root.remove(element)
-        for key in keys:
+        if key is not None:
             self._root.insert(place, ElementTree.Element("Control", ID=id_, Parameter=key))
 
     def save(self, path: str | os.PathLike[str], *, author: str = "", category: str = "Other") -> None:
