@@ -17,10 +17,12 @@ differently. These were tried:
 | Surge XT (VST3) | 1.3.4 | REAPER 7.86 on Linux and Windows |
 | MODO DRUM (VST3) | 1.5.0 | REAPER 7.86 on Windows |
 | MODO BASS 2 (VST3) | 2.0.5 | REAPER 7.86 on Windows |
+| Ample Guitar SC (VST3) | 4.1.0 | REAPER 7.86 on Windows |
 | AmpliTube 5 (VST3) | 5.11.0 | REAPER 7.86 on Windows |
 
-With another version, try it on a copy of your project first. MODO DRUM, MODO BASS 2 and AmpliTube 5 do not tell
-their version to REAPER, so no warning is given. On Windows it is in the properties of their `.vst3` files.
+With another version, try it on a copy of your project first. MODO DRUM, MODO BASS 2, Ample Guitar SC and
+AmpliTube 5 do not tell their version to REAPER, so no warning is given. On Windows it is in the properties of their
+`.vst3` files.
 
 ## Comparing two sounds hit by hit
 
@@ -240,6 +242,85 @@ When REAPER loads MODO BASS 2, it overlooks a pickup volume or `tone` of 0 and p
 here, which sounds like 0. One set to 0 in the window is not mended.
 
 The patterns, and saving `.mb2` files, are not covered.
+
+## Playing the electric guitar of Ample Guitar SC
+
+[Ample Guitar SC](https://www.amplesound.net/) shows REAPER half of its settings, under names of its own.
+`reabridge_kit.ample_guitar` changes all of the guitar, how it is played, its amplifier and its effects by the names of
+its window:
+
+```python
+from reabridge_kit.ample_guitar import edit_guitar
+
+async with edit_guitar(project, synth, "a crunchy bridge pickup") as guitar:  # synth is a reabridge Effect
+    guitar["pickups"] = "Bridge"
+    guitar["amp"] = "Lead 800"       # with the cabinet the window puts under it
+    guitar["amp_preamp"] = 6
+    guitar["cabinet_mic1"] = "Rib121"
+    guitar["doubling"] = True
+    guitar["eq1_on"] = True
+    guitar["eq1_type"] = "Low Cut"
+    guitar["eq1_frequency"] = 90
+    guitar["reverb_type"] = "Room"
+```
+
+The block is one step of the undo history.
+
+- `guitar.parameters()` tells the settings: their value, range, steps, unit and choices, or those whose names begin with
+  `guitar.parameters("vibrato")`. Those of the amplifier (`amp_...`) depend on `amp`. On `Metal Treble` and
+  `Metal Double` only the knobs of the channel in `amp_channel` are heard.
+- The effects are the compressor, an equalizer with 8 bands (`eq1_...`), a delay with 6 taps (`delay1_...`) and the
+  reverb, each with a switch such as `reverb_on`. `effects_on` switches all of them. The time of a tap is a number of
+  `delay_grid`, where `1/8T` is a triplet and `1/8D` is dotted.
+- `guitar.load(path)` takes over a file that Ample Guitar SC keeps in `Documents/Ample Sound`: a whole sound
+  (`.agscstate`), an amplifier (`.gamp`), an effect (`.fxcompstate`, `.fxeqstate`, `.fxechostate`, `.fxreverbstate`)
+  or the 24 chords of the strummer (`.chords`).
+- `read_guitar(synth)` gives the guitar without changing anything.
+
+**Notes.** The notes 40 to 86 sound as written. The manual calls them E1 to D5, an octave lower than REAPER. Those below
+choose how the next ones are played, and stay chosen until another is played, but for those marked with a star:
+
+| Note | |
+|---|---|
+| 23 | pinch harmonic |
+| 24 | sustain, which is the normal way. A velocity of 127 on a note plays what `accent` says |
+| 25 | natural harmonic |
+| 26 | palm mute, deeper with a lower velocity of the note |
+| 27* | slide into the next note, or out of one that sounds |
+| 28*, 29* | slide, or hammer-on and pull-off, to the next note, which has to overlap on the same string |
+| 30 | slide guitar |
+| 31* to 36* | the next note on the 6th to the 1st string. It is silent if that string does not have it |
+| 89 to 96 | scratch, slap, muting, strum mute, strokes down, up, down, up |
+| 98 | the last note again |
+| 100 to 103 | rake, pick scrape, two slides down |
+
+With `auto_legato`, overlapping notes on one string slide or are hammered without the keys.
+
+**Chords.** While `strum` is on, the notes 36 to 59 choose one of 24 chords, and others strum it:
+
+```python
+async with edit_guitar(project, synth, "chords to strum") as guitar:
+    guitar["strum"] = True
+    guitar.set_chord(1, "A", "min")                            # note 36
+    guitar.set_chord(2, "D", frets=(None, None, 0, 2, 3, 2))   # note 37; of the 6th string to the 1st
+```
+
+| Note | |
+|---|---|
+| 62, 64, 65, 67, 69, 71 | the 6th to the 1st string alone |
+| 72, 74, 76 | down, down on the high strings, up |
+| 77, 78 | muted strokes |
+| 79, 81, 83 | down, down on the high strings, up, damped so that they end sooner |
+
+Ample Guitar SC plays `m7add11` and `7add13` as major chords, so these have to be given as frets.
+
+Giving the number of a choice that does not exist makes Ample Guitar SC throw an error or end REAPER, so other values
+than those of `parameters()` are refused, and so are such files.
+
+Not covered are the riffer, the tab player, the patterns of the strummer (`load()` takes over those in an `.agscstate`),
+which a MIDI item does as well, the assignments of MIDI controllers, the positions of a chord (give its frets), and
+saving files. Solo, and the mute of the whole cabinet, are ignored when REAPER loads Ample Guitar SC, so they are none of
+the settings. Nothing tells the names of the four `amp_predrive_type` of `Metal Double`, so they are numbers.
 
 ## Making guitar and bass sounds with AmpliTube 5
 
