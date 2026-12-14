@@ -158,6 +158,9 @@ The block is one step of the undo history. Names and units are those of MODO DRU
 - Each of the nine cymbals has models of its own: `cymbal1` the 16-inch crashes, `cymbal2` the 18-inch ones and
   so on. `kit.parameters("cymbal1_model")` tells them.
 - `kit.notes` tells which MIDI note plays what.
+- The stroke `Catch` of cymbals 1 to 6 stops them by hand, nearly to silence within one second. Play it with a
+  velocity of 1. A harder one stops them no better, and adds a sound of its own, at 100 about as loud as a
+  hit. One model does not stop at any velocity, `Crash18_IK` of `cymbal2`: choose another to catch it.
 - `kit.load(path)` takes over the kit of a `.mdrp` file, which MODO DRUM keeps in
   `Documents/IK Multimedia/MODO DRUM/PresetsGlobal`. `Kit.open(path)` reads one without REAPER. Both
   refuse a file with a part missing or a value far out of range.

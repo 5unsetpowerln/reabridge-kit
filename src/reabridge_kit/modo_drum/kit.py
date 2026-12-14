@@ -240,7 +240,12 @@ class Kit:
 
     @property
     def notes(self) -> dict[str, dict[str, int]]:
-        """The MIDI notes that play the drums which are on, by part and stroke; empty for a kit of a file."""
+        """The MIDI notes that play the drums which are on, by part and stroke; empty for a kit of a file.
+
+        "Catch" stops a ringing cymbal by hand. Play it with a velocity of 1: that stops the cymbal as
+        well as a hard one, whose own sound is about as loud as a hit. The model Crash18_IK
+        of cymbal2 goes on ringing however hard it is caught.
+        """
         result = {}
         for part, slot in _DRUMS.items():
             strokes = self._notes.child(slot) if self._notes else None
