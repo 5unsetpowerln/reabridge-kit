@@ -47,6 +47,30 @@ where the hits are (`near=`, from the notes of a MIDI item for example), and pas
 Both sounds must begin at the same place of the music. They are compared as their files are: what the
 track and the master do to them is not included, unless the file was rendered through them.
 
+### Sounds that differ each time
+
+MODO DRUM has several versions of each hit and plays them in turn: five of a kick or tom and ten of a
+snare, up to 2 dB apart. So the same note does not always sound the same, and a single render may make the
+worse setting look better. Judge them by several takes:
+
+```python
+from reabridge_kit import compare_takes, render_takes
+
+takes = await render_takes(project, "C:/Temp", 5)  # loads the instruments once and renders five times
+result = compare_takes(takes, reference, near=times_of_the_notes)
+print(result)
+```
+
+It gives the mean difference of the takes from the reference, how far a single take strays from it
+(`deviation`), and how sure the mean is (`error`). Two settings differ when their means do by clearly
+more than their errors. `strays` lists loud sounds that only some of the takes have, such
+as the pops some settings produce now and then, or that all have where no hit is.
+
+Use `render_takes` rather than `project.render()` again and again: MODO DRUM begins with its first version
+whenever it is loaded, so that gives exactly the same sound once more. Five takes give each note of a kick
+every version, and ten each of a snare; more only repeat them. Takes are the same from the beginning
+when a drum has as many notes as it has versions, or a multiple of that; every version is in each then.
+
 ## Making sounds with Surge XT
 
 REAPER shows only some of the knobs of the synthesizer [Surge XT](https://surge-synthesizer.github.io/),
