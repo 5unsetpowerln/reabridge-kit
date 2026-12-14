@@ -198,6 +198,17 @@ The block is one step of the undo history. Names, choices and units are those of
 **MODO BASS 2 sounds an octave lower than the notes.** The lowest string of a bass with 4 strings, 41 Hz, is the MIDI
 note 40, and with 5 or 6 strings it is 35. Lower notes are keys for articulations.
 
+**Slides by pitch bend.** MODO BASS 2 slides with the pitch wheel, as far as `slide_range` says, from 1 to 24 semitones.
+Write the way there as a short ramp: one of 45 milliseconds arrives within about 80, while a bend that comes in one jump
+takes up to a second.
+
+```python
+edit.change_controllers(item, lambda _: [
+    Controller(0, "pitch bend", -2400, shape="linear"),  # with a slide_range of 2, 0.6 semitones below the first note
+    Controller(0.15, "pitch bend", 0),
+])
+```
+
 When REAPER loads MODO BASS 2, it overlooks a pickup volume or `tone` of 0 and plays as at 10. So 0 is kept as 0.01
 here, which sounds like 0. One set to 0 in the window is not mended.
 
