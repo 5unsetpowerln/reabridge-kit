@@ -291,10 +291,8 @@ rig["cabinet1_volume"] = -6  # it begins at -20 decibels
 
 AmpliTube 5 takes 2048 samples of it, about 43 milliseconds. A longer one is faded out there.
 
-**The first seconds of `project.render()` are not right.** AmpliTube 5 prepares a cabinet and a tone model for some
-seconds after the project is opened, and REAPER does not wait for it. With one instance about four seconds of music
-lacked the sound of the microphones, and the first three were silent with a TONEX. Nothing is missing when you render in
-the REAPER the project is open in, some seconds after the last change.
+AmpliTube 5 prepares a cabinet and a tone model for some seconds after the project is opened. `project.render()` waits for
+it since reabridge 11056be; before, the first seconds lacked the microphones, or were silent with a TONEX.
 
 Not covered yet are the tuner, the noise gate at the input, MIDI assignments (with the ends of an expression pedal of the
 X-GEAR pedals) and saving `.at5p` files.
