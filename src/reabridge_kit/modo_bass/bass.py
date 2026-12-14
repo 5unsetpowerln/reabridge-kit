@@ -93,6 +93,11 @@ _ELECTRIC = {
     "Imperial Bass": _Model(("Imperial BHB", 2.6, True), ("Imperial NHB", 6, True), "Active", 6),
     "Metal Bass": _Model(("Metal BSC", 3.3, True), ("Metal NSC", 4.78, True), "Active", 5),
 }
+# Those whose tone is heard, as rendered. MODO BASS 2 shows a working knob for most others too, but ignores it.
+_WITH_TONE = (
+    "'60s P-Bass", "'70s P-Bass", "'70s J-Bass", "Fretless Jazz", "Fusion J-Bass", "Horn Bass", "Modern J-Bass",
+    "Devil Bass", "Rick n' Bass", "Thunder Bass",
+)  # fmt: skip
 _DOUBLE = {"Studio Upright": "Steel", "Rockabilly": "Nylon"}  # and its strings
 _PICKUPS = Choice(*dict.fromkeys(pickup[0] for m in _ELECTRIC.values() for pickup in (m.bridge, m.neck)))
 
@@ -459,12 +464,19 @@ class Bass:
         try:
             return self._knobs()[name]
         except KeyError:
+            if name == "tone" and not self.is_double:
+                raise KeyError(
+                    f"MODO BASS 2 ignores the tone of {self['model']}, whatever its window shows: "
+                    f"use treble with the circuit Active, or one of {', '.join(_WITH_TONE)}"
+                ) from None
             kind = "a double bass" if self.is_double else "an electric bass"
             raise KeyError(f"MODO BASS 2 has no {name!r} now, with {kind}; see parameters()") from None
 
     def _knobs(self) -> dict[str, _Knob]:
         settings = {**_FIRST, **(_DOUBLE_SETTINGS if self.is_double else _ELECTRIC_SETTINGS), **_LAST}
         knobs = {name: _Knob(kind, key) for name, (key, kind) in settings.items()}
+        if self._root["BassModel"] not in (*_WITH_TONE, *_DOUBLE):
+            del knobs["tone"]
         if "ControlsSettings" in self._root:
             knobs |= {name: _Knob(kind, key, "ControlsSettings") for name, (key, kind) in _CONTROL_SETTINGS.items()}
         else:  # a preset

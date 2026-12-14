@@ -106,7 +106,7 @@ def test_pieces_of_memory_mean_nothing():
 
 
 def test_every_setting_takes_what_it_tells(bass):
-    for model in ("Metal Bass", "Rockabilly"):
+    for model in ("Metal Bass", "Horn Bass", "Rockabilly"):
         bass["model"] = model
         for circuit in bass.parameters():
             for value in circuit.choices or ([True, False] if circuit.low is None else [circuit.low, circuit.high]):
@@ -122,6 +122,11 @@ def test_refuses_what_the_window_does_not_have(bass):
     for name, value in (("muting", True), ("let_ring", 1), ("muting", "10")):
         with pytest.raises(TypeError):
             bass[name] = value
+    for model in ("Flame Bass", "Punk Bass"):  # ignores it, as rendered
+        bass["model"] = model
+        assert "tone" not in bass
+        with pytest.raises(KeyError, match="use treble"):
+            bass["tone"] = 2
     with pytest.raises(KeyError, match="electric"):
         bass["mic_x"]
     bass["model"] = "Studio Upright"

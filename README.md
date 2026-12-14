@@ -187,7 +187,8 @@ The block is one step of the undo history. Names, choices and units are those of
   microphones instead of pickups, and some settings that differ. Those of the amplifier (`amp_...`) and the four pedals
   (`stomp1_...` to `stomp4_...`) depend on what `amp` and `stomp1` are.
 - Setting `model` also sets what belongs to that instrument, so set the model first. `tone` works while
-  `circuit` is `Passive`, and `bass`, `middle` and `treble` while it is `Active`.
+  `circuit` is `Passive`, and only on half of the instruments: on others MODO BASS 2 ignores it, though its window
+  shows the knob, so `tone` is none of their settings. `bass`, `middle` and `treble` while it is `Active`.
 - `bass.controls` tells what plays the articulations, such as the key to hold for `harmonics` or `ghost_mode`, and
   `bass.assign("harmonics", Control("KS", 29))` changes that. `KS` is a key and `CC` a controller.
 - `bass.load(path)` takes over a `.mb2` file, which MODO BASS 2 keeps in `Documents/IK Multimedia/MODO BASS 2/Presets`.
