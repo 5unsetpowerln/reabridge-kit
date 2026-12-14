@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
@@ -13,38 +13,7 @@ from xml.etree.ElementTree import ParseError
 from reabridge import EffectState
 
 from .._juce import Node, from_base64, to_base64, unwrap, wrap
-from .._settings import Parameter, Value, check_choice, check_number, check_switch, describe
-
-
-class _Number:
-    """A number shown from low to high, kept as what keep makes of it."""
-
-    def __init__(
-        self,
-        low: float,
-        high: float,
-        unit: str = "",
-        step: float | None = None,
-        *,
-        show: Callable[[float], float] = float,
-        keep: Callable[[float], float] = float,
-        least: float = -math.inf,
-    ) -> None:
-        """least is what low is kept as, where MODO BASS 2 does not take the true one."""
-        self.low, self.high, self.unit, self.step = low, high, unit, step
-        self._show, self._keep = show, keep
-        self._least = least
-
-    def read(self, text: str) -> float:
-        if float(text) <= self._least:
-            return self.low
-        value = self._show(float(text))
-        return round(value) if self.step else round(value, 4)
-
-    def write(self, name: str, value: Value) -> str:
-        check_number(name, value, self.low, self.high, self.unit, self.step)
-        kept = max(self._keep(value), self._least)
-        return str(round(kept)) if self.step else repr(float(kept))
+from .._settings import Choice, Number, Parameter, Switch, Value, check_choice, check_number, describe
 
 
 class _Fader:
@@ -62,31 +31,7 @@ class _Fader:
         return repr(max(10 ** (value / 60), self._SILENT))
 
 
-class _Switch:
-    def read(self, text: str) -> bool:
-        return text == "1"
-
-    def write(self, name: str, value: Value) -> str:
-        check_switch(name, value)
-        return str(int(value))
-
-
-class _Choice:
-    """One of some texts. The line breaks in them are told as spaces."""
-
-    def __init__(self, *kept: str) -> None:
-        self._kept = {text.replace("\n", " "): text for text in kept}
-        self.choices = tuple(self._kept)
-
-    def read(self, text: str) -> str:
-        return text.replace("\n", " ")
-
-    def write(self, name: str, value: Value) -> str:
-        check_choice(name, value, self.choices)
-        return self._kept[value]
-
-
-class _Numbered(_Choice):
+class _Numbered(Choice):
     """One of some names, kept as its place among them."""
 
     def read(self, text: str) -> str:
@@ -97,19 +42,19 @@ class _Numbered(_Choice):
         return str(self.choices.index(value))
 
 
-_Kind = _Number | _Fader | _Switch | _Choice
+_Kind = Number | _Fader | Switch | Choice
 
-_TEN = _Number(0, 10)
+_TEN = Number(0, 10)
 # When MODO BASS 2 is loaded, it overlooks a 0 of these and plays as at 10. It takes 0.01, which sounds the same.
-_PICKUP_TEN = _Number(0, 10, least=0.01)
-_PERCENT = _Number(0, 100, "%")
-_INCHES = _Number(0.5, 12, "inches from the bridge")
-_VELOCITY = _Number(0, 127)
-_A4 = _Number(430, 450, "Hz")
-_EQ = _Number(-15, 15, "dB")
-_AMP_EQ = _Number(-16, 16, "dB")
+_PICKUP_TEN = Number(0, 10, least=0.01)
+_PERCENT = Number(0, 100, "%")
+_INCHES = Number(0.5, 12, "inches from the bridge")
+_VELOCITY = Number(0, 127)
+_A4 = Number(430, 450, "Hz")
+_EQ = Number(-15, 15, "dB")
+_AMP_EQ = Number(-16, 16, "dB")
 _FADER = _Fader()
-_SWITCH = _Switch()
+_SWITCH = Switch()
 
 
 @dataclass(frozen=True)
@@ -149,41 +94,41 @@ _ELECTRIC = {
     "Metal Bass": _Model(("Metal BSC", 3.3, True), ("Metal NSC", 4.78, True), "Active", 5),
 }
 _DOUBLE = {"Studio Upright": "Steel", "Rockabilly": "Nylon"}  # and its strings
-_PICKUPS = _Choice(*dict.fromkeys(pickup[0] for m in _ELECTRIC.values() for pickup in (m.bridge, m.neck)))
+_PICKUPS = Choice(*dict.fromkeys(pickup[0] for m in _ELECTRIC.values() for pickup in (m.bridge, m.neck)))
 
 _Settings = dict[str, tuple[str, _Kind]]  # by name: where it is kept, and how
 
 _FIRST: _Settings = {
-    "model": ("BassModel", _Choice(*_ELECTRIC, *_DOUBLE)),
+    "model": ("BassModel", Choice(*_ELECTRIC, *_DOUBLE)),
     "volume": ("MasterGain", _FADER),
-    "velocity": ("VelocityScaler", _Number(-1, 1)),
+    "velocity": ("VelocityScaler", Number(-1, 1)),
 }
 _HAND: _Settings = {
-    "fingering": ("Fingering", _Choice("First\nPosition", "Easy", "Nearest")),
+    "fingering": ("Fingering", Choice("First\nPosition", "Easy", "Nearest")),
     "open_string": ("OpenString", _SWITCH),
 }
 _ELECTRIC_SETTINGS: _Settings = {
-    "play_style": ("PlayStyle", _Choice("FINGER", "PICK", "SLAP")),
+    "play_style": ("PlayStyle", Choice("FINGER", "PICK", "SLAP")),
     "muting": ("Muting", _PERCENT),
-    "finger_stroke": ("FingerStroke", _Choice("ALT.", "INDEX", "MIDDLE")),
-    "finger_touch": ("FingerTouch", _Choice("Soft", "Normal", "Hard")),
-    "pick_stroke": ("PickStroke", _Choice("ALT.", "DOWN", "UP")),
-    "pick_scratch": ("PickScratch", _Choice("Light", "Normal", "Hard")),
-    "slap_stroke": ("SlapStroke", _Choice("AUTO", "SLAP", "PULL")),
+    "finger_stroke": ("FingerStroke", Choice("ALT.", "INDEX", "MIDDLE")),
+    "finger_touch": ("FingerTouch", Choice("Soft", "Normal", "Hard")),
+    "pick_stroke": ("PickStroke", Choice("ALT.", "DOWN", "UP")),
+    "pick_scratch": ("PickScratch", Choice("Light", "Normal", "Hard")),
+    "slap_stroke": ("SlapStroke", Choice("AUTO", "SLAP", "PULL")),
     "slap_threshold": ("PullVelocityThreshold", _VELOCITY),
     "pluck_position": ("PluckPosition", _INCHES),
-    "slap_position": ("PluckPositionSlap", _Number(4, 9, "inches from the bridge")),
+    "slap_position": ("PluckPositionSlap", Number(4, 9, "inches from the bridge")),
     "let_ring": ("LetRing", _SWITCH),
     **_HAND,
     "detach_noise": ("DetachNoise", _TEN),
     "slide_noise": ("SlideNoise", _TEN),
-    "fingerboard": ("Fingerboard", _Choice("Fretted", "Fretless")),
-    "strings": ("NumStrings", _Number(4, 6, step=1, show=lambda v: v + 4, keep=lambda v: v - 4)),
+    "fingerboard": ("Fingerboard", Choice("Fretted", "Fretless")),
+    "strings": ("NumStrings", Number(4, 6, step=1, show=lambda v: v + 4, keep=lambda v: v - 4)),
     "string_drop": ("StringDrop", _SWITCH),
-    "string_action": ("StringAction", _Choice("Low", "Standard", "High")),
-    "string_type": ("StringType", _Choice("Round\nWound", "Flat\nWound")),
-    "string_gauge": ("StringGauge", _Choice("Light", "Medium", "Heavy")),
-    "string_age": ("StringAge", _Choice("New", "Broken\nIn", "Old")),
+    "string_action": ("StringAction", Choice("Low", "Standard", "High")),
+    "string_type": ("StringType", Choice("Round\nWound", "Flat\nWound")),
+    "string_gauge": ("StringGauge", Choice("Light", "Medium", "Heavy")),
+    "string_age": ("StringAge", Choice("New", "Broken\nIn", "Old")),
     "a4_reference": ("StringA4Ref", _A4),
     "bridge_pickup": ("ElecBridgeType", _PICKUPS),
     "bridge_on": ("ElecBridgeIsOn", _SWITCH),
@@ -193,7 +138,7 @@ _ELECTRIC_SETTINGS: _Settings = {
     "neck_on": ("ElecNeckIsOn", _SWITCH),
     "neck_volume": ("ElecNeckVolume", _PICKUP_TEN),
     "neck_position": ("ElecNeckPosition", _INCHES),
-    "circuit": ("ElecCircuit", _Choice("Passive", "Active")),
+    "circuit": ("ElecCircuit", Choice("Passive", "Active")),
     "tone": ("ElecTone", _PICKUP_TEN),
     "bass": ("ElecBass", _TEN),
     "middle": ("ElecMiddle", _TEN),
@@ -201,28 +146,28 @@ _ELECTRIC_SETTINGS: _Settings = {
     "piezo_out": ("ElecPiezo", _TEN),
 }
 _DOUBLE_SETTINGS: _Settings = {
-    "play_style": ("DBPlayStyle", _Choice("PIZZICATO", "SLAP")),
+    "play_style": ("DBPlayStyle", Choice("PIZZICATO", "SLAP")),
     "muting": ("DBMuting", _PERCENT),
-    "pizzicato_touch": ("DBPizzicatoTouch", _Choice("Soft", "Normal", "Hard")),
-    "slap_stroke": ("DBSlapStroke", _Choice("AUTO", "SLAP", "PULL")),
+    "pizzicato_touch": ("DBPizzicatoTouch", Choice("Soft", "Normal", "Hard")),
+    "slap_stroke": ("DBSlapStroke", Choice("AUTO", "SLAP", "PULL")),
     "slap_threshold": ("DBSlapVelocityThreshold", _VELOCITY),
     "let_ring": ("DBLetRing", _SWITCH),
     **_HAND,
     "detach_noise": ("DBDetachNoise", _TEN),
     "slide_noise": ("DBSlideNoise", _TEN),
-    "string_action": ("DBStringAction", _Choice("Low", "Standard")),
-    "string_type": ("DBStringType", _Choice("Steel", "Nylon")),
-    "string_gauge": ("DBStringGauge", _Choice("Medium", "Heavy")),
-    "string_age": ("DBStringAge", _Choice("Broken\nIn", "Old")),
+    "string_action": ("DBStringAction", Choice("Low", "Standard")),
+    "string_type": ("DBStringType", Choice("Steel", "Nylon")),
+    "string_gauge": ("DBStringGauge", Choice("Medium", "Heavy")),
+    "string_age": ("DBStringAge", Choice("Broken\nIn", "Old")),
     "a4_reference": ("DBStringA4Ref", _A4),
-    "mic": ("MicType", _Choice("Condenser 87", "Condenser 414", "Ribbon 121")),
+    "mic": ("MicType", Choice("Condenser 87", "Condenser 414", "Ribbon 121")),
     "mic_volume": ("MicVolume", _TEN),
     "mic_x": ("MicX", _TEN),
     "mic_y": ("MicY", _TEN),
     "mic_distance": ("MicZ", _TEN),
     "mic_piezo": ("MicPiezoVolume", _TEN),
     "mic_room": ("MicRoomVolume", _TEN),
-    "mic_width": ("MicRoomWidth", _Number(0, 100, "%", show=lambda v: 100 * v, keep=lambda v: v / 100)),
+    "mic_width": ("MicRoomWidth", Number(0, 100, "%", show=lambda v: 100 * v, keep=lambda v: v / 100)),
     "mics_out": ("MicsVolume", _TEN),
 }
 _LAST: _Settings = {"stomp_out": ("DIGain", _TEN), "amp_out": ("AmpGain", _TEN), "amp_on": ("AmpOn", _SWITCH)}
@@ -260,7 +205,7 @@ _AMPS = {
             "gain": ("Gain", _TEN, 4.5),
             "bass": ("Bass", _TEN, 8.6),
             "mid": ("Mid", _TEN, 5.4),
-            "mid_freq": ("MidFreq", _Number(0, 4, step=1), 1),
+            "mid_freq": ("MidFreq", Number(0, 4, step=1), 1),
             "treble": ("Treble", _TEN, 6.9),
             "punch": ("Punch", _SWITCH, False),
             "harmonics": ("Harmonic", _SWITCH, False),
@@ -276,7 +221,7 @@ _STOMPS = {
         {
             "drive": ("Drive", _TEN, 0),
             "tone": ("Tone", _TEN, 7),
-            "volume": ("Volume", _Number(-40, 20, "dB", show=lambda v: 6 * v - 40, keep=lambda v: (v + 40) / 6), -28),
+            "volume": ("Volume", Number(-40, 20, "dB", show=lambda v: 6 * v - 40, keep=lambda v: (v + 40) / 6), -28),
             "mix": ("Mix", _PERCENT, 100),
         },
     ),
@@ -286,7 +231,7 @@ _STOMPS = {
         "DelayState",
         {
             "feedback": ("Feedback", _TEN, 4),
-            "time": ("Delay", _Number(20, 1000, "ms"), 500),
+            "time": ("Delay", Number(20, 1000, "ms"), 500),
             "dry": ("Dry", _TEN, 10),
             "wet": ("Wet", _TEN, 5),
         },
@@ -296,7 +241,7 @@ _STOMPS = {
         {
             "freq": (
                 "Freq",
-                _Number(10, 5000, "Hz", show=lambda v: 10 * 500 ** (v / 10), keep=lambda v: 10 * math.log(v / 10, 500)),
+                Number(10, 5000, "Hz", show=lambda v: 10 * 500 ** (v / 10), keep=lambda v: 10 * math.log(v / 10, 500)),
                 100,
             ),
             "depth": ("Depth", _TEN, 10),
@@ -351,8 +296,8 @@ _CONTROLS = {
     for name, kept in names.items()
 }
 _CONTROL_SETTINGS: _Settings = {
-    "slide_range": ("SlideRange", _Number(1, 24, "semitones", step=1)),
-    "vibrato_rate": ("VibratoRate", _Number(2, 5, "Hz", show=lambda v: v / 60, keep=lambda v: v * 60)),
+    "slide_range": ("SlideRange", Number(1, 24, "semitones", step=1)),
+    "vibrato_rate": ("VibratoRate", Number(2, 5, "Hz", show=lambda v: v / 60, keep=lambda v: v * 60)),
 }
 
 

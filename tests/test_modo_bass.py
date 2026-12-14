@@ -6,6 +6,7 @@ import pytest
 from reabridge import EffectState
 
 from reabridge_kit._juce import Node, from_base64, to_base64
+from reabridge_kit._settings import Number, Switch
 from reabridge_kit.modo_bass import Bass, Control, bass_of, state_with
 from reabridge_kit.modo_bass.bass import (
     _AMPS,
@@ -17,8 +18,6 @@ from reabridge_kit.modo_bass.bass import (
     _FIRST,
     _LAST,
     _STOMPS,
-    _Number,
-    _Switch,
     meaning,
 )
 
@@ -33,8 +32,8 @@ def app_state(garbage=b"", is_preset=False):
     root = Node("AppState", {})
     for table in (_FIRST, _ELECTRIC_SETTINGS, _DOUBLE_SETTINGS, _LAST):
         for name, (key, kind) in table.items():
-            number = isinstance(kind, _Number) or not hasattr(kind, "choices") and not isinstance(kind, _Switch)
-            root[key] = "1.0" if number else "0" if isinstance(kind, _Switch) else kind.write(name, kind.choices[0])
+            number = isinstance(kind, Number) or not hasattr(kind, "choices") and not isinstance(kind, Switch)
+            root[key] = "1.0" if number else "0" if isinstance(kind, Switch) else kind.write(name, kind.choices[0])
     root["VelocityScaler"], root["NumStrings"], root["StringA4Ref"], root["DBStringA4Ref"] = "0.0", "0", "440.0", "440.0"
     root["PluckPositionSlap"], root["_name"] = "5.0", "Caf\u00e9"
     for i, type_ in enumerate(("CompState", "DistortionState", "DelayState", "EnvFilterState")):

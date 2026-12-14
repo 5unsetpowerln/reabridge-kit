@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
@@ -49,6 +50,61 @@ def check_switch(name: str, value: Value) -> None:
 def check_choice(name: str, value: Value, choices: Collection[str]) -> None:
     if not isinstance(value, str) or value not in choices:
         raise ValueError(f"{name} is one of {', '.join(map(repr, choices))}, not {value!r}")
+
+
+class Number:
+    """A number shown from low to high, kept as what keep makes of it."""
+
+    def __init__(
+        self,
+        low: float,
+        high: float,
+        unit: str = "",
+        step: float | None = None,
+        *,
+        show: Callable[[float], float] = float,
+        keep: Callable[[float], float] = float,
+        least: float = -math.inf,
+    ) -> None:
+        """least is what low is kept as, where the plug-in does not take the true one."""
+        self.low, self.high, self.unit, self.step = low, high, unit, step
+        self._show, self._keep = show, keep
+        self._least = least
+
+    def read(self, text: str) -> float:
+        if float(text) <= self._least:
+            return self.low
+        value = self._show(float(text))
+        return round(value) if self.step else round(value, 4)
+
+    def write(self, name: str, value: Value) -> str:
+        check_number(name, value, self.low, self.high, self.unit, self.step)
+        kept = max(self._keep(value), self._least)
+        return str(round(kept)) if self.step else repr(float(kept))
+
+
+class Switch:
+    def read(self, text: str) -> bool:
+        return text == "1"
+
+    def write(self, name: str, value: Value) -> str:
+        check_switch(name, value)
+        return str(int(value))
+
+
+class Choice:
+    """One of some texts. The line breaks in them are told as spaces."""
+
+    def __init__(self, *kept: str) -> None:
+        self._kept = {text.replace("\n", " "): text for text in kept}
+        self.choices = tuple(self._kept)
+
+    def read(self, text: str) -> str:
+        return text.replace("\n", " ")
+
+    def write(self, name: str, value: Value) -> str:
+        check_choice(name, value, self.choices)
+        return self._kept[value]
 
 
 async def replace_state(
