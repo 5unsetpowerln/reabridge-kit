@@ -6,10 +6,11 @@ file of the sample editor, have to be given to it as the machine REAPER runs on 
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeVar
@@ -58,6 +59,11 @@ _PLAYED = {
     "Pinch Harmonic": "PH",
 }
 _PLAYED_NAMES = {kept: name for name, kept in _PLAYED.items()}
+_PLACE = ("Articulation", "RootNote", "VelLayer", "Cycle")
+_AS_RECORDED = {"Tune": "0", "Gain": "1"}
+# For each choice of pickups and each articulation with its string: the lowest note, and how many cycles each layer of
+# the notes from there on has. The files leave out some samples that are as they were recorded.
+_ALL = json.loads(Path(__file__).with_name("samples.json").read_text())
 
 
 @dataclass(frozen=True)
@@ -89,6 +95,14 @@ class SampleEdits:
         if not self._elements:
             raise ValueError("it has no samples")
         _ = self.samples
+        first, there = self._elements[0], {_place_of(element) for element in self._elements}
+        self._info = next(parent for parent in root.iter() if first in parent)
+        self._left_out = [
+            ElementTree.Element(first.tag, first.attrib | place | _AS_RECORDED)
+            for place in _places(_PICKUPS[suffix])
+            if tuple(place.values()) not in there
+        ]
+        self._elements += self._left_out
 
     @classmethod
     def load(cls, path: str | os.PathLike[str]) -> SampleEdits:
@@ -99,6 +113,10 @@ class SampleEdits:
         return read_xml(path, suffix, "Infos", lambda root: cls(root, suffix))
 
     def save(self, path: str | os.PathLike[str]) -> None:
+        for element in [e for e in self._left_out if (e.get("Tune"), e.get("Gain")) != tuple(_AS_RECORDED.values())]:
+            element.set("ID", str(1 + max(int(other.get("ID", 0)) for other in self._info)))
+            self._info.append(element)
+            self._left_out.remove(element)
         write_xml(path, self._suffix, self._root)
 
     @property
@@ -142,6 +160,18 @@ class SampleEdits:
         if not changed:
             raise ValueError("no sample is like that")
         return changed
+
+
+def _place_of(element: ElementTree.Element) -> tuple[str, ...]:
+    return tuple(element.get(key) for key in _PLACE)
+
+
+def _places(pickups: str) -> Iterator[dict[str, str]]:
+    for played, (lowest, notes) in _ALL[pickups].items():
+        for note, layers in enumerate(notes.split(), lowest):
+            for layer, cycles in enumerate(layers.replace("-", "")):
+                for cycle in range(int(cycles)):
+                    yield dict(zip(_PLACE, (played, str(note), str(layer), str(cycle))))
 
 
 def _sample_of(element: ElementTree.Element) -> Sample:

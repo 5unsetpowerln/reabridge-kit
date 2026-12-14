@@ -548,15 +548,23 @@ def test_the_sample_editor(tmp_path):
     root = ElementTree.Element("Infos")
     samples = ElementTree.SubElement(root, "SampleInfo")
     for number, (played, note) in enumerate((("Sus6", 40), ("Sus5", 45), ("PM6", 40))):
-        about = {"Articulation": played, "RootNote": str(note), "VelLayer": "0", "Cycle": "1", "Tune": "-10"}
+        about = {"Articulation": played, "RootNote": str(note), "VelLayer": "0", "Cycle": "0", "Tune": "-10"}
         ElementTree.SubElement(samples, "Sample", about, ID=str(number), DBName="AGSCNk", Gain="1")
-    edits = SampleEdits.load(write(tmp_path / "Tune_Default.AGSCNk", root))
-    assert edits.pickups == "Neck" and edits.samples[2] == Sample("Palm Mute", 6, 40, 1, 2, -10, 1)
-    assert edits.change(tune=5, gain=0.5, string=6) == 2
+    path = write(tmp_path / "Tune_Default.AGSCNk", root)
+    edits = SampleEdits.load(path)
+    assert edits.pickups == "Neck" and edits.samples[2] == Sample("Palm Mute", 6, 40, 1, 1, -10, 1)
+    edits.save(tmp_path / "Tune_Same.AGSCNk")
+    assert (tmp_path / "Tune_Same.AGSCNk").read_bytes() == path.read_bytes()
+
+    # those that the file leaves out are there too, as they were recorded
+    assert len(edits.samples) == 1324 and Sample("Sustain", 6, 43, 4, 1, 0, 1) in edits.samples
+    assert edits.change(tune=5, gain=0.5, string=6, note=40, articulation="Sustain") == 6
     edits.save(tmp_path / "Tune_Mine.AGSCNk")
+    kept = ElementTree.parse(tmp_path / "Tune_Mine.AGSCNk").getroot().findall("SampleInfo/Sample")
+    assert len(kept) == 8 and len({element.get("ID") for element in kept}) == 8
     again = SampleEdits.load(tmp_path / "Tune_Mine.AGSCNk").samples
-    assert [(sample.tune, sample.gain) for sample in again] == [(5, 0.5), (-10, 1), (5, 0.5)]
-    for wrong in (dict(tune=101), dict(gain=-1), dict(string=3, gain=1), dict(string=6)):
+    assert len(again) == 1324 and sum((sample.tune, sample.gain) == (5, 0.5) for sample in again) == 6
+    for wrong in (dict(tune=101), dict(gain=-1), dict(string=3, note=40, gain=1), dict(string=6)):
         with pytest.raises(ValueError):
             edits.change(**wrong)
 
