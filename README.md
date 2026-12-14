@@ -335,7 +335,8 @@ async with edit_guitar(project, synth, "a riff") as guitar:
   lasts until after the next one has started: notes that just touch are picked.
 - A note or a strum has one of the articulations `Sustain`, `Palm Mute`, `Natural Harmonic`, `Pinch Harmonic`, `Slide In`
   and `Slide Guitar`. Other ones, which riffs for other instruments have, are read as `Sustain`.
-- The pitch follows the tuning of the string and the capo. A `Natural Harmonic` sounds an octave above its fret.
+- The pitch follows the tuning of the string and the capo. A `Natural Harmonic` sounds an octave above its fret. There is
+  none below the open sixth string of the usual tuning, so a lowered sixth string has none at its first frets.
 - `chords` is the lane above the notes. It tells the harmony and does not sound.
 
 **Tabs.** `guitar["tab_file"]` is a Guitar Pro file (`.gp`, `.gpx`, `.gp3` to `.gp5`), by its path on the machine REAPER
@@ -354,8 +355,15 @@ async with edit_guitar(project, synth, "the second track") as guitar:
 ```
 
 It does what the buttons in the window do: dynamics, ties, slides, hammer-ons, palm mutes, harmonics, dead notes, vibrato
-and bends are kept, and grace notes, trills, tremolo picking and repeats are not. The frets are taken as they are, so set
-the tuning of the tab on the guitar.
+and bends are kept, and grace notes, trills, tremolo picking and repeats are not. Files of Guitar Pro 3 to 8 are read
+(`.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3`), also those that the guitar does not: its `tab_file` keeps the tab it had before
+when it cannot read one. The frets are taken as they are, so give the guitar the tuning and the capo of the tab. It can be
+tuned down by two semitones at most:
+
+```python
+    for name, value in tab.tuning(track=2).items():            # string1_tune to string6_tune, and capo
+        guitar[name] = value
+```
 
 **Chords.** While `strum` is on, the notes 36 to 59 choose one of 24 chords, and others strum it:
 

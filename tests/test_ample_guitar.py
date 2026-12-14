@@ -315,8 +315,22 @@ def test_a_riff_is_kept():
     guitar.riff = made
     assert after(guitar).riff == made
     data = state_with(state(), guitar).data
-    assert b'ccName-4="2.Breath"' in data and b'ccName-0="Bend"' in data and b'NoteID="76"' in data
+    assert b'ccName-4="2.Breath"' in data and b'ccName-0="Bend"' in data and b'NoteID="74"' in data
     assert data.count(FOLDER.encode()) == state().data.count(FOLDER.encode())
+
+
+def test_natural_harmonics_follow_the_tuning():
+    guitar = guitar_of(state())  # whose strings are all tuned down by 2
+    guitar.riff = Riff("Mine", notes=[RiffNote(5, 7, 0, 1, articulation="Natural Harmonic")])
+    tuned_down = state_with(state(), guitar)
+    assert b'NoteID="50"' in tuned_down.data
+    other = guitar_of(tuned_down)
+    other["string5_tune"] = 0  # without a look at the riff
+    tuned = state_with(tuned_down, other)
+    assert b'NoteID="52"' in tuned.data and guitar_of(tuned).riff.notes == guitar.riff.notes
+    guitar.riff.notes.append(RiffNote(6, 1, 1, 1, articulation="Natural Harmonic"))
+    with pytest.raises(ValueError, match="the lowest one is at fret 2"):
+        state_with(state(), guitar)
 
 
 def test_a_riff_and_a_pattern_are_changed_in_place():

@@ -4,79 +4,28 @@ from __future__ import annotations
 
 import math
 import os
-import zipfile
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Iterator
-from xml.etree import ElementTree
 
-from .riff import Pattern, Riff, RiffNoise, RiffNote, RiffPoint, RiffSlideOut, Stroke
+from .chords import FRETS
+from .riff import OPEN_STRINGS, Pattern, Riff, RiffNoise, RiffNote, RiffPoint, RiffSlideOut, Stroke
+from .tab_files import VIBRATO, Beat, Measure, Note, Track, read_tab
 
-_VELOCITIES = {"PPP": 15, "PP": 30, "P": 50, "MP": 60, "MF": 80, "F": 100, "FF": 120, "FFF": 127}
-_ACCENT = 26
+_ACCENT = 126
+_STACCATO = Fraction(1, 8)
 _LEGATO_OVERLAP = Fraction(1, 24)  # beats: enough for the next note to be slid or hammered
 _SHORTEST = Fraction(1, 32)
 _BEFORE_END = Fraction(1, 96)
 _SLIDE_OUT = Fraction(1, 8)
-_VIBRATO, _WIDE_VIBRATO = 93, 127
 # The noise of a slapped dead note, by its string, and of the other dead beats, one after the other
 _SLAPPED = {1: "Slap", 2: "Silent Stroke", 3: "Scratch", 4: "FX Slide 2", 5: "Pick Scrape", 6: "FX Slide 1"}
 _DEAD = ("Downstroke Noise 1", "Upstroke Noise 1", "Downstroke Noise 2", "Upstroke Noise 2")
+# The frets where the string is touched for its harmonics, and how far above the open string these are, in semitones
+_NODES = {12: 12, 7: 19, 19: 19, 5: 24, 24: 24, 4: 28, 9: 28, 16: 28, 3.2: 31, 2.7: 34, 2.4: 36}
 _STAYS = "Mute 2", 30  # the stroke for a rest, which stops what sounds
 _CELLS = 16
-
-
-@dataclass(frozen=True)
-class _Note:
-    string: int
-    """From 1, the highest one."""
-    fret: int
-    tied: bool = False
-    """It goes on from the note before it."""
-    dead: bool = False
-    palm_muted: bool = False
-    harmonic: str | None = None
-    slides: bool = False
-    slides_in: bool = False
-    slides_out: bool = False
-    hammers: bool = False
-    rings: bool = False
-    staccato: bool = False
-    accent: bool = False
-    ghost: bool = False
-    vibrato: bool = False
-    bend: tuple[tuple[float, float], ...] = ()
-    """(place in the note from 0 to 1, semitones)"""
-
-
-@dataclass(frozen=True)
-class _Beat:
-    start: Fraction
-    """From the start of its measure, in quarter notes."""
-    length: Fraction
-    velocity: int
-    notes: tuple[_Note, ...] = ()
-    brush: str | None = None
-    """Down or Up"""
-    brush_ms: int = 30
-    popped: bool = False
-    slapped: bool = False
-    vibrato: int = 0
-
-
-@dataclass
-class _Measure:
-    length: Fraction
-    time_signature: str
-    voices: list[list[_Beat]] = field(default_factory=list)
-
-
-@dataclass
-class _Track:
-    name: str
-    strings: int
-    measures: list[_Measure]
 
 
 @dataclass
@@ -94,17 +43,12 @@ class Tab:
 
     name: str
     tempo: float
-    _tracks: list[_Track]
+    _tracks: list[Track]
 
     @classmethod
     def load(cls, path: str | os.PathLike[str]) -> Tab:
-        """The tab in a .gp file of this machine. ValueError is raised if it is not one."""
-        path = Path(path)
-        try:
-            with zipfile.ZipFile(path) as file:
-                return _tab_of(ElementTree.fromstring(file.read("Content/score.gpif")), path.stem)
-        except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, AttributeError, TypeError, IndexError) as e:
-            raise ValueError(f"{path} is not a .gp file of Guitar Pro 7 or 8: {e!r}") from e
+        """The tab in a .gp, .gpx, .gp5, .gp4 or .gp3 file of this machine. ValueError is raised if it is not one."""
+        return cls(*read_tab(Path(path)))
 
     @property
     def tracks(self) -> list[str]:
@@ -115,18 +59,29 @@ class Tab:
         """How many measures a track has."""
         return len(self._track(track).measures)
 
+    def tuning(self, track: int = 1) -> dict[str, int]:
+        """The settings that give the guitar the tuning and the capo of a track."""
+        source = self._track(track)
+        tunes = {f"string{n}_tune": pitch - OPEN_STRINGS[n - 1] for n, pitch in enumerate(source.pitches, 1)}
+        return tunes | {"capo": source.capo}
+
     def riff(self, track: int = 1, first: int = 1, last: int | None = None, *, bend_range: float = 2) -> Riff:
         """The measures first to last of a track as a riff.
 
-        bend_range is the setting of the guitar, in semitones. ValueError is raised if the tab bends further.
+        bend_range is the setting of the guitar, in semitones. ValueError is raised if the tab bends further. What is
+        above the 22 frets of this guitar is put on a higher string, and ValueError is raised if there is no free one.
         """
         measures = self._measures(track, first, last)
+        pitches = self._track(track).pitches
         riff = Riff(self.name, time_signature=measures[0].time_signature, tempo=self.tempo, loop=False)
         total = sum(measure.length for measure in measures)
-        riff.measures = math.ceil(total / measures[0].length)
+        riff.measures = math.ceil(total / measures[0].bar)
         writer = _Writer(riff, self.tempo, bend_range)
         for voice in range(max(len(measure.voices) for measure in measures)):
-            writer.write(_voice(measures, voice))
+            writer.write(
+                (at, place, end, _within_frets(beat, pitches, first + measure))
+                for at, measure, place, end, beat in _voice(measures, voice)
+            )
         writer.settle()
         riff.notes.sort(key=lambda note: (note.start, -note.string))
         riff.noises.sort(key=lambda noise: noise.start)
@@ -151,15 +106,15 @@ class Tab:
                     pattern.strokes.append(Stroke(kind, cell, min(cells, _CELLS + 1 - cell), velocity))
         return pattern
 
-    def _track(self, number: int) -> _Track:
+    def _track(self, number: int) -> Track:
         if not 1 <= number <= len(self._tracks):
             raise ValueError(f"the tracks are those from 1 to {len(self._tracks)}, not {number}")
         track = self._tracks[number - 1]
-        if track.strings != 6:
-            raise ValueError(f"track {number}, {track.name!r}, is for {track.strings} strings, not for 6")
+        if len(track.pitches) != 6:
+            raise ValueError(f"track {number}, {track.name!r}, is for {len(track.pitches)} strings, not for 6")
         return track
 
-    def _measures(self, track: int, first: int, last: int | None) -> list[_Measure]:
+    def _measures(self, track: int, first: int, last: int | None) -> list[Measure]:
         measures = self._track(track).measures
         last = len(measures) if last is None else last
         if not 1 <= first <= last <= len(measures):
@@ -167,17 +122,32 @@ class Tab:
         return measures[first - 1 : last]
 
 
-def _voice(measures: list[_Measure], voice: int) -> Iterator[tuple[Fraction, int, Fraction, _Beat]]:
-    """The beats of a voice: when they start, their place in the measure, and when that measure ends."""
+def _voice(measures: list[Measure], voice: int) -> Iterator[tuple[Fraction, int, int, Fraction, Beat]]:
+    """The beats of a voice: when they start, their measure, their place in it, and when that measure ends."""
     at = Fraction(0)
-    for measure in measures:
+    for number, measure in enumerate(measures):
         if voice < len(measure.voices):
             for place, beat in enumerate(measure.voices[voice]):
-                yield at + beat.start, place, at + measure.length, beat
+                yield at + beat.start, number, place, at + measure.length, beat
         at += measure.length
 
 
-def _strokes(beat: _Beat) -> list[tuple[str, int]]:
+def _within_frets(beat: Beat, pitches: tuple[int, ...], measure: int) -> Beat:
+    """The beat with the frets that this guitar is given for its notes."""
+    notes = []
+    for note in beat.notes:
+        string, fret = note.string, note.fret if note.harmonic is None else _harmonic_fret(note.harmonic)
+        while fret > FRETS:
+            string -= 1
+            if not string or any(other.string == string for other in beat.notes):
+                above = f"above the {FRETS} frets of this guitar"
+                raise ValueError(f"measure {measure} has a note on string {note.string} that is {above}")
+            fret -= pitches[string - 1] - pitches[string]
+        notes.append(replace(note, string=string, fret=fret))
+    return replace(beat, notes=tuple(notes))
+
+
+def _strokes(beat: Beat) -> list[tuple[str, int]]:
     heard = [note for note in beat.notes if not note.dead]
     if not beat.notes:
         return [_STAYS]
@@ -197,7 +167,7 @@ class _Writer:
         self._bend_range = bend_range
         self._beats_per_ms = tempo / 60000
 
-    def write(self, beats: Iterator[tuple[Fraction, int, Fraction, _Beat]]) -> None:
+    def write(self, beats: Iterator[tuple[Fraction, int, Fraction, Beat]]) -> None:
         last: dict[int, int] = {}  # the place in the notes of the last one on each string
         ringing: dict[int, Fraction] = {}  # until when they ring
         notes = self._riff.notes
@@ -242,8 +212,8 @@ class _Writer:
                             note.string,
                             note.fret,
                             start + late,
-                            beat.length / 2 if note.staccato else beat.length - late,
-                            min(beat.velocity + (_ACCENT if note.accent else 0), 127),
+                            min(_STACCATO, beat.length) if note.staccato else beat.length - late,
+                            _ACCENT if note.accent else beat.velocity,
                             _articulation(note, palm_muted),
                         )
                     )
@@ -258,13 +228,13 @@ class _Writer:
     def _join(self, place: int, legato: str) -> None:
         self._riff.notes[place] = replace(self._riff.notes[place], legato=legato)
 
-    def _ornaments(self, note: _Note, beat: _Beat, start: Fraction, until: Fraction) -> None:
+    def _ornaments(self, note: Note, beat: Beat, start: Fraction, until: Fraction) -> None:
         riff = self._riff
         if note.slides_out:
             out = RiffSlideOut(float(start + beat.length / 2), float(min(_SLIDE_OUT, beat.length / 2)), 30)
             if out not in riff.slide_outs:
                 riff.slide_outs.append(out)
-        if depth := beat.vibrato or (_VIBRATO if note.vibrato else 0):
+        if depth := beat.vibrato or (VIBRATO if note.vibrato else 0):
             self._curve(1, [(start, depth), (until, 0)])
         if note.bend:
             if (furthest := max(semitones for _, semitones in note.bend)) > self._bend_range:
@@ -303,7 +273,7 @@ class _Writer:
             notes[place] = replace(note, start=float(note.start + note.length - length), length=float(length))
 
 
-def _noise(beat: _Beat, place: int) -> str:
+def _noise(beat: Beat, place: int) -> str:
     if beat.slapped:
         return _SLAPPED[beat.notes[0].string]
     if any(note.ghost for note in beat.notes):
@@ -311,115 +281,17 @@ def _noise(beat: _Beat, place: int) -> str:
     return _DEAD[place % len(_DEAD)]
 
 
-def _articulation(note: _Note, palm_muted: bool) -> str:
+def _harmonic_fret(touched: float) -> int:
+    """The fret that a "Natural Harmonic" is given for one touched there: it sounds an octave above its fret."""
+    semitones = min(_NODES, key=lambda node: abs(node - touched))
+    return _NODES[semitones] - 12
+
+
+def _articulation(note: Note, palm_muted: bool) -> str:
     if note.harmonic is not None:
-        return "Natural Harmonic" if note.harmonic == "Natural" else "Pinch Harmonic"
+        return "Natural Harmonic"
+    if note.pinched:
+        return "Pinch Harmonic"
     if palm_muted:
         return "Palm Mute"
     return "Slide In" if note.slides_in else "Sustain"
-
-
-# What is in a .gp file: the parts of the score refer to each other by their ids.
-_BRUSH_MS = "687935489"
-_NOTE_VALUES = ("Whole", "Half", "Quarter", "Eighth", "16th", "32nd", "64th", "128th", "256th")
-
-
-def _tab_of(root: ElementTree.Element, name: str) -> Tab:
-    parts = {tag: {e.get("id"): e for e in root.find(tag)} for tag in ("Bars", "Voices", "Beats", "Notes", "Rhythms")}
-    tempo = next(
-        (
-            float(automation.findtext("Value").split()[0])
-            for automation in root.iter("Automation")
-            if automation.findtext("Type") == "Tempo"
-        ),
-        120.0,
-    )
-    tracks = []
-    for element in root.find("Tracks"):
-        tuning = next((p for p in element.iter("Property") if p.get("name") == "Tuning"), None)
-        strings = len(tuning.findtext("Pitches").split()) if tuning is not None else 0
-        tracks.append(_Track(element.findtext("Name").strip(), strings, []))
-    for master in root.find("MasterBars"):
-        signature = master.findtext("Time")
-        count, unit = map(int, signature.split("/"))
-        for track, bar in zip(tracks, master.findtext("Bars").split()):
-            voices = [
-                _beats_of(parts["Voices"][voice], parts, track.strings)
-                for voice in parts["Bars"][bar].findtext("Voices").split()
-                if voice != "-1"
-            ]
-            track.measures.append(_Measure(Fraction(4 * count, unit), signature, voices))
-    title = (root.findtext("Score/Title") or "").strip()
-    return Tab(title or name, tempo, tracks)
-
-
-def _beats_of(voice: ElementTree.Element, parts: dict, strings: int) -> list[_Beat]:
-    result, at = [], Fraction(0)
-    velocity = _VELOCITIES["F"]
-    for id_ in voice.findtext("Beats").split():
-        beat = parts["Beats"][id_]
-        velocity = _VELOCITIES.get(beat.findtext("Dynamic"), velocity)
-        if beat.find("GraceNotes") is not None:
-            continue
-        rhythm = parts["Rhythms"][beat.find("Rhythm").get("ref")]
-        length = Fraction(4, 2 ** _NOTE_VALUES.index(rhythm.findtext("NoteValue")))
-        if (dots := rhythm.find("AugmentationDot")) is not None:
-            length *= 2 - Fraction(1, 2 ** int(dots.get("count")))
-        for tag in ("PrimaryTuplet", "SecondaryTuplet"):
-            if (tuplet := rhythm.find(tag)) is not None:
-                length *= Fraction(int(tuplet.get("den")), int(tuplet.get("num")))
-        has = _properties(beat)
-        notes = tuple(_note_of(parts["Notes"][n], strings) for n in (beat.findtext("Notes") or "").split())
-        result.append(
-            _Beat(
-                at,
-                length,
-                127 if "Popped" in has else velocity,
-                notes,
-                has.get("Brush"),
-                next((int(x.findtext("Int")) for x in beat.iter("XProperty") if x.get("id") == _BRUSH_MS), 30),
-                "Popped" in has,
-                "Slapped" in has,
-                {"Wide": _WIDE_VIBRATO, "Slight": _VIBRATO}.get(has.get("VibratoWTremBar"), 0),
-            )
-        )
-        at += length
-    return result
-
-
-def _note_of(note: ElementTree.Element, strings: int) -> _Note:
-    has = _properties(note)
-    slide, accent = int(has.get("Slide", 0)), int(note.findtext("Accent") or 0)
-    tie = note.find("Tie")
-    bend = ()
-    if "Bended" in has:
-        places = (("Origin", "Origin"), ("MiddleOffset1", "Middle"), ("MiddleOffset2", "Middle"), ("Dest", "Dest"))
-        offsets = {"Origin": "BendOriginOffset", "Dest": "BendDestinationOffset"}
-        values = {"Origin": "BendOriginValue", "Middle": "BendMiddleValue", "Dest": "BendDestinationValue"}
-        points = {}
-        for place, value in places:
-            if (offset := has.get(offsets.get(place, f"Bend{place}"))) is not None and values[value] in has:
-                points[float(offset) / 100] = float(has[values[value]]) / 50
-        bend = tuple(sorted(points.items()))
-    return _Note(
-        string=strings - int(has["String"]),
-        fret=int(has["Fret"]),
-        tied=tie is not None and tie.get("destination") == "true",
-        dead="Muted" in has,
-        palm_muted="PalmMuted" in has,
-        harmonic=has.get("HarmonicType"),
-        slides=bool(slide & 3),
-        slides_out=bool(slide & 12),
-        slides_in=bool(slide & 16),
-        hammers="HopoOrigin" in has,
-        rings=note.find("LetRing") is not None,
-        staccato=bool(accent & 1),
-        accent=bool(accent & 12),
-        ghost=note.find("AntiAccent") is not None,
-        vibrato=note.find("Vibrato") is not None,
-        bend=bend,
-    )
-
-
-def _properties(element: ElementTree.Element) -> dict[str, str]:
-    return {p.get("name"): "".join(p.itertext()).strip() for p in element.findall("Properties/Property")}

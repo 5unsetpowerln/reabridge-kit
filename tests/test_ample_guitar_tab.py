@@ -1,6 +1,9 @@
+import struct
 import zipfile
 
+import guitarpro
 import pytest
+from guitarpro import models as gp
 
 from reabridge_kit.ample_guitar import RiffNoise, RiffPoint, RiffSlideOut, Stroke, Tab
 
@@ -34,7 +37,7 @@ DEAD, MUTED = has("Muted"), has("PalmMuted")
 DOWN, UP = (has("Brush", f"<Direction>{way}</Direction>") for way in ("Down", "Up"))
 
 
-def tab(tmp_path, *measures, tuning=_TUNING, time="4/4"):
+def tab(tmp_path, *measures, tuning=_TUNING, time="4/4", capo=0):
     parts = {tag: [] for tag in ("MasterBars", "Bars", "Voices", "Beats", "Notes", "Rhythms")}
     for place, measure in enumerate(measures):
         voices = []
@@ -60,7 +63,8 @@ def tab(tmp_path, *measures, tuning=_TUNING, time="4/4"):
     score = (
         "<GPIF><Score><Title>Mine</Title></Score><MasterTrack><Automations><Automation><Type>Tempo</Type>"
         "<Value>90 2</Value></Automation></Automations></MasterTrack>"
-        f'<Tracks><Track id="0"><Name>Lead</Name>{has("Tuning", f"<Pitches>{tuning}</Pitches>")}</Track></Tracks>'
+        f'<Tracks><Track id="0"><Name>Lead</Name>{has("Tuning", f"<Pitches>{tuning}</Pitches>")}'
+        f"{has('CapoFret', f'<Fret>{capo}</Fret>')}</Track></Tracks>"
         + "".join(f"<{tag}>{''.join(elements)}</{tag}>" for tag, elements in parts.items())
         + "</GPIF>"
     )
@@ -226,3 +230,132 @@ def test_what_is_no_tab_for_a_guitar_is_refused(tmp_path):
     (tmp_path / "other.gp").write_bytes(b"no tab")
     with pytest.raises(ValueError, match="other.gp"):
         Tab.load(tmp_path / "other.gp")
+
+
+def test_the_tuning_and_the_capo_are_settings_of_the_guitar(tmp_path):
+    made = tab(tmp_path, [beat("Whole", [note(6, 0)])], tuning="38 45 50 55 59 63", capo=2)
+    tunes = {"string1_tune": -1, "string2_tune": 0, "string3_tune": 0, "string4_tune": 0, "string5_tune": 0}
+    assert made.tuning() == tunes | {"string6_tune": -2, "capo": 2}
+
+
+def test_a_note_above_the_frets_is_put_on_a_higher_string(tmp_path):
+    riff = tab(tmp_path, [beat("Half", [note(3, 23)]), beat("Half", [note(2, 24)])]).riff()
+    assert [(n.string, n.fret) for n in riff.notes] == [(2, 19), (1, 19)]
+    tuned = tab(tmp_path, [beat("Whole", [note(6, 23)])], tuning="38 45 50 55 59 64").riff()
+    assert [(n.string, n.fret) for n in tuned.notes] == [(5, 16)]
+    for notes in ([note(1, 23)], [note(3, 23), note(2, 1)]):
+        with pytest.raises(ValueError, match="measure 2 "):
+            tab(tmp_path, [beat("Whole")], [beat("Whole", notes)]).riff()
+
+
+@pytest.mark.parametrize("touched, string, fret", [(12, 3, 0), (7, 3, 7), (5, 3, 12), (3.2, 3, 19), (2.4, 2, 20)])
+def test_a_natural_harmonic_sounds_where_the_string_is_touched(tmp_path, touched, string, fret):
+    harmonic = has("HarmonicType", "<HType>Natural</HType>") + has("HarmonicFret", f"<HFret>{touched}</HFret>")
+    (made,) = tab(tmp_path, [beat("Whole", [note(3, int(touched), harmonic)])]).riff().notes
+    assert (made.string, made.fret, made.articulation) == (string, fret, "Natural Harmonic")
+
+
+def test_accents_and_staccato_are_those_of_the_guitar(tmp_path):
+    accent, staccato = (f"<Accent>{flags}</Accent>" for flags in (8, 1))
+    riff = tab(
+        tmp_path, [beat("Half", [note(3, 5, more=accent)], "PPP"), beat("Half", [note(3, 5, more=staccato)])]
+    ).riff()
+    assert [(n.velocity, n.length) for n in riff.notes] == [(126, 2), (100, 0.125)]
+
+
+def test_a_measure_with_too_many_beats_pushes_the_next_one_back(tmp_path):
+    riff = tab(tmp_path, [beat("Quarter", [note(1, n)]) for n in range(5)], [beat("Whole", [note(1, 9)])]).riff()
+    assert heard(riff)[-1] == (1, 9, 5, 4)
+
+
+def older(path, version):
+    """A tab of Guitar Pro 3 to 5."""
+    song = gp.Song(title="Old", tempo=100)
+    track = song.tracks[0]
+    track.name, track.offset = "Lead", 3
+    track.strings = [gp.GuitarString(n, pitch) for n, pitch in enumerate((64, 59, 55, 50, 45, 38), 1)]
+    voice = track.measures[0].voices[0]
+
+    def add(value, *notes, **effects):
+        made = gp.Beat(voice, duration=gp.Duration(value), status=gp.BeatStatus.normal, effect=gp.BeatEffect(**effects))
+        for string, fret, type_, velocity, effect in notes:
+            kept = gp.NoteEffect(**effect)
+            made.notes.append(gp.Note(made, fret, velocity, string, effect=kept, type=type_))
+        voice.beats.append(made)
+
+    normal, forte = gp.NoteType.normal, gp.Velocities.forte
+    add(4, (3, 5, normal, gp.Velocities.mezzoPiano, {"hammer": True}))
+    add(8, (3, 7, normal, forte, {"palmMute": True}))
+    add(8, (3, 7, gp.NoteType.dead, forte, {}))
+    chord = [(n, 2, normal, forte, {}) for n in (4, 3)]
+    add(4, *chord, stroke=gp.BeatStroke(gp.BeatStrokeDirection.down, 16))
+    bend = gp.BendEffect(gp.BendType.bend, 100, [gp.BendPoint(0, 0), gp.BendPoint(12, 4)])
+    add(4, (2, 7, normal, forte, {"bend": bend}))
+    guitarpro.write(song, str(path), version=version)
+
+
+@pytest.mark.parametrize("ending, version", [("gp5", (5, 1, 0)), ("gp4", (4, 0, 6)), ("gp3", (3, 0, 0))])
+def test_the_older_files_are_read(tmp_path, ending, version):
+    path = tmp_path / f"old.{ending}"
+    older(path, version)
+    made = Tab.load(path)
+    riff = made.riff()
+    assert (made.name, made.tempo, made.tracks, made.tuning()["string6_tune"], made.tuning()["capo"]) == (
+        "Old",
+        100,
+        ["Lead"],
+        -2,
+        3,
+    )
+    first, muted, low, high, bent = riff.notes
+    assert (first.velocity, first.legato) == (63, "Hammer-On & Pull-Off")
+    assert muted.articulation == ("Sustain" if ending == "gp3" else "Palm Mute")  # Guitar Pro 3 keeps no palm mutes
+    assert [noise.start for noise in riff.noises] == [1.5]
+    assert (low.string, low.start, high.string) == (4, 2, 3)
+    assert high.start == pytest.approx(2 + 64 / 600, abs=0.002)  # 120 ticks over two strings, and 4 ms
+    assert (bent.start, max(point.value for point in riff.curves["bend"])) == (3, 100)
+
+
+def packed(text):
+    """A .gpx file that holds the text, without and with compression."""
+    size = 0x1000
+    blocks = -(-len(text) // size)
+    entry = bytearray(size)
+    struct.pack_into("<i", entry, 0, 2)
+    entry[4:14] = b"score.gpif"
+    struct.pack_into(f"<i4x{blocks}i", entry, 0x8C, len(text), *range(2, 2 + blocks))
+    plain = b"BCFS" + bytes(size) + bytes(entry) + text.ljust(blocks * size, b"\0")
+    bits, at = [], 0
+
+    def put(value, count, *, turned=False):
+        digits = f"{value:0{count}b}"
+        bits.append(digits[::-1] if turned else digits)
+
+    while at < len(plain):
+        run = len(plain) - at - len(plain[at:].lstrip(b"\0"))
+        if at and not plain[at - 1] and run > 1:  # a zero is there already, and is repeated
+            put(1, 1), put(15, 4), put(1, 15, turned=True), put(1, 15, turned=True)
+            at += 1
+        else:
+            put(0, 1), put(1, 2, turned=True), put(plain[at], 8)
+            at += 1
+    stream = "".join(bits)
+    stream += "0" * (-len(stream) % 8)
+    data = int(stream, 2).to_bytes(len(stream) // 8, "big")
+    return plain, b"BCFZ" + struct.pack("<i", len(plain)) + data
+
+
+def test_a_gpx_file_is_read(tmp_path):
+    expected = tab(tmp_path, [beat("Half", [note(1, 1)]), beat("Half", [note(2, 2)])]).riff()
+    text = zipfile.ZipFile(tmp_path / "mine.gp").read("Content/score.gpif")
+    for data in packed(text):
+        (tmp_path / "mine.gpx").write_bytes(data)
+        assert Tab.load(tmp_path / "mine.gpx").riff() == expected
+
+
+@pytest.mark.parametrize("ending", ["gp", "gpx", "gp5", "gp4", "gp3"])
+def test_a_file_that_is_no_tab_is_refused(tmp_path, ending):
+    path = tmp_path / f"broken.{ending}"
+    path.write_bytes(b"BCFZ nothing of a tab")
+    with pytest.raises(ValueError):
+        Tab.load(path)

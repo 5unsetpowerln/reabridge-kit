@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import struct
@@ -15,7 +16,7 @@ from reabridge import EffectState
 from .._settings import Number, Parameter, Value, check_choice, check_number, check_switch, describe
 from .files import read_xml, write_xml
 from .chords import CHORD_TYPES, ROOTS, Chord, check_frets
-from .riff import CATEGORIES, Pattern, Riff, element_of_pattern, element_of_riff, pattern_of, riff_of
+from .riff import CATEGORIES, OPEN_STRINGS, Pattern, Riff, element_of_pattern, element_of_riff, pattern_of, riff_of
 
 
 class _Switch:
@@ -429,6 +430,7 @@ class Guitar:
         self._parameters = {element.get("Name"): element for element in root.iter("Parameter")}
         self._riff: Riff | None = None  # until it is asked for
         self._patterns: dict[int, Pattern] | None = None
+        self._riff_strings = self._open_strings()  # as they are tuned where the riff comes from
 
     def __getitem__(self, name: str) -> Value:
         key, kind = self._setting(name)
@@ -523,7 +525,7 @@ class Guitar:
     def riff(self) -> Riff:
         """What the riffer holds. It is heard while REAPER plays if riff_play is on, from the start of the project."""
         if self._riff is None:
-            self._riff = riff_of(self._child("Riff"))
+            self._riff = riff_of(self._child("Riff"), self._riff_strings)
         return self._riff
 
     @riff.setter
@@ -640,8 +642,13 @@ class Guitar:
 
     def _put_music(self) -> None:
         """Puts the riff and the patterns back where they came from, if they were changed."""
-        if self._riff is not None and self._riff != riff_of(old := self._child("Riff")):
-            new = element_of_riff(self._riff)
+        strings = self._open_strings()
+        if strings != self._riff_strings:
+            with contextlib.suppress(ValueError):  # one that cannot be read stays as it is
+                self.riff  # is read with the tuning it had, as its harmonics follow the new one
+            self._riff_strings = strings
+        if self._riff is not None and self._riff != riff_of(old := self._child("Riff"), strings):
+            new = element_of_riff(self._riff, strings)
             new.attrib |= {"Path": old.get("Path", ""), "Name": self._riff.name, "Ext": ".griff", "ccAtTop": ""}
             self._root[list(self._root).index(old)] = new
         if self._patterns is None:
@@ -655,6 +662,9 @@ class Guitar:
                 new = element_of_pattern(pattern)
                 new.attrib |= {"ID": str(number), "Path": old.get("Path", ""), "Name": pattern.name}
                 self._root[list(self._root).index(old)] = new
+
+    def _open_strings(self) -> tuple[int, ...]:
+        return tuple(pitch + int(self[f"string{n}_tune"]) for n, pitch in enumerate(OPEN_STRINGS, 1))
 
     def _mute_sources(self, name: str, value: Value) -> None:
         """Changes the mutes and solos of the cabinet with each other, as its buttons do: only the mutes are heard."""

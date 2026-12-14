@@ -341,7 +341,7 @@ def _strummed(frets: Frets, way: str, velocity: int) -> Frets:
 # Riffs as XML
 
 
-def riff_of(element: ElementTree.Element) -> Riff:
+def riff_of(element: ElementTree.Element, open_strings: Sequence[int] = OPEN_STRINGS) -> Riff:
     get = element.get
     riff = Riff(
         name=get("Name", "Riff"),
@@ -359,7 +359,7 @@ def riff_of(element: ElementTree.Element) -> Riff:
     )
     for string in element.findall("String"):
         for note in string.findall("Note"):
-            riff.notes.append(_note_of(int(string.get("ID")), note))
+            riff.notes.append(_note_of(int(string.get("ID")), note, open_strings))
     for strum in element.findall("Strum"):
         riff.strums.append(_strum_of(strum))
     for note in element.findall("Note"):
@@ -405,8 +405,11 @@ def _drop_after_the_end(riff: Riff) -> None:
     riff.loop_start, riff.loop_end = min(riff.loop_start, last), min(riff.loop_end, last)
 
 
-def element_of_riff(riff: Riff) -> ElementTree.Element:
-    """Raises an error if something in the riff is not what the window has."""
+def element_of_riff(riff: Riff, open_strings: Sequence[int] = OPEN_STRINGS) -> ElementTree.Element:
+    """Raises an error if something in the riff is not what the window has.
+
+    The open strings are those of the guitar as it is tuned: natural harmonics are kept by their pitches.
+    """
     _check_texts(riff.name, riff.author)
     check_number("the measures of a riff", riff.measures, 1, 256, step=1)
     _check_signature(riff.time_signature)
@@ -450,7 +453,7 @@ def element_of_riff(riff: Riff) -> ElementTree.Element:
     for string in range(6, 0, -1):
         if on_string := [note for note in notes if note.string == string]:
             ElementTree.SubElement(element, "String", ID=str(string)).extend(
-                _element_of_note(note, last) for note in on_string
+                _element_of_note(note, last, open_strings) for note in on_string
             )
     for note in notes:
         check_number("the string of a note", note.string, 1, 6, step=1)
@@ -467,11 +470,11 @@ def element_of_riff(riff: Riff) -> ElementTree.Element:
     return element
 
 
-def _note_of(string: int, note: ElementTree.Element) -> RiffNote:
+def _note_of(string: int, note: ElementTree.Element, open_strings: Sequence[int]) -> RiffNote:
     articulation = _name(_ARTICULATIONS, note.get("Articulation"), "Sustain")
     fret = int(note.get("Fret"))
-    if articulation == "Natural Harmonic" and string <= len(OPEN_STRINGS):  # whose fret is kept otherwise
-        fret = int(note.get("NoteID")) - OPEN_STRINGS[string - 1]
+    if articulation == "Natural Harmonic" and string <= len(open_strings):  # whose fret is kept otherwise
+        fret = max(int(note.get("NoteID")) - open_strings[string - 1], 0)
     return RiffNote(
         string,
         fret,
@@ -484,9 +487,15 @@ def _note_of(string: int, note: ElementTree.Element) -> RiffNote:
     )
 
 
-def _element_of_note(note: RiffNote, last: float) -> ElementTree.Element:
+def _element_of_note(note: RiffNote, last: float, open_strings: Sequence[int]) -> ElementTree.Element:
     check_number("a fret", note.fret, 0, FRETS, step=1)
     check_number("release_velocity", note.release_velocity, 0, 127, step=1)
+    pitch = open_strings[note.string - 1] + int(note.fret)
+    if note.articulation == "Natural Harmonic" and pitch < OPEN_STRINGS[-1]:  # it would vanish
+        raise ValueError(
+            f"string {note.string} has no natural harmonic at fret {note.fret} as it is tuned: "
+            f"the lowest one is at fret {OPEN_STRINGS[-1] - open_strings[note.string - 1]}"
+        )
     return _timed(
         "Note",
         note,
@@ -494,7 +503,7 @@ def _element_of_note(note: RiffNote, last: float) -> ElementTree.Element:
         **{"Off-Velocity": str(int(note.release_velocity))},
         Articulation=_kept("the articulation of a note", note.articulation, _ARTICULATIONS),
         Fret=str(int(note.fret)),
-        NoteID=str(OPEN_STRINGS[note.string - 1] + int(note.fret)),
+        NoteID=str(pitch),
         Legato=_kept("the legato of a note", note.legato, _LEGATOS),
     )
 
