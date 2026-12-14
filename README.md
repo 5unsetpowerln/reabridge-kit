@@ -340,7 +340,22 @@ async with edit_guitar(project, synth, "a riff") as guitar:
 
 **Tabs.** `guitar["tab_file"]` is a Guitar Pro file (`.gp`, `.gpx`, `.gp3` to `.gp5`), by its path on the machine REAPER
 runs on, and `tab_play` plays its `tab_track` with REAPER. If there is no such file, Ample Guitar SC keeps the one before.
-Turning a tab into a riff is left to the button in its window.
+
+To have a tab where it can be changed, turn it into a riff, or one of its measures into a strum pattern:
+
+```python
+from reabridge_kit.ample_guitar import Tab
+
+tab = Tab.load("song.gp")                      # on the machine this program runs on
+print(tab.tracks)                              # their names, of which the first one is track 1
+async with edit_guitar(project, synth, "the second track") as guitar:
+    guitar.riff = tab.riff(track=2, first=9, last=16)
+    guitar.patterns[1] = tab.pattern(measure=9, track=2)
+```
+
+It does what the buttons in the window do: dynamics, ties, slides, hammer-ons, palm mutes, harmonics, dead notes, vibrato
+and bends are kept, and grace notes, trills, tremolo picking and repeats are not. The frets are taken as they are, so set
+the tuning of the tab on the guitar.
 
 **Chords.** While `strum` is on, the notes 36 to 59 choose one of 24 chords, and others strum it:
 

@@ -4,6 +4,7 @@ from .effect import edit_guitar, read_guitar
 from .files import MidiSetup, Sample, SampleEdits
 from .guitar import Chord, Guitar, Parameter, guitar_of, state_with
 from .riff import Pattern, Riff, RiffChord, RiffNoise, RiffNote, RiffPoint, RiffSlideOut, RiffStrum, Stroke
+from .tab import Tab
 
 __all__ = [
     "Chord",
@@ -21,6 +22,7 @@ __all__ = [
     "Sample",
     "SampleEdits",
     "Stroke",
+    "Tab",
     "edit_guitar",
     "guitar_of",
     "read_guitar",
