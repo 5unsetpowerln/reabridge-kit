@@ -5,11 +5,40 @@ import pytest
 from reabridge import EffectState
 
 from reabridge_kit._settings import Number
-from reabridge_kit.ample_guitar import Chord, guitar_of, state_with
-from reabridge_kit.ample_guitar.guitar import _ACTIVATED, _AMPS, _TABLES
+from reabridge_kit.ample_guitar import (
+    Chord,
+    MidiSetup,
+    Pattern,
+    Riff,
+    RiffChord,
+    RiffNoise,
+    RiffNote,
+    RiffPoint,
+    RiffSlideOut,
+    RiffStrum,
+    Sample,
+    SampleEdits,
+    Stroke,
+    guitar_of,
+    state_with,
+)
+from reabridge_kit.ample_guitar.guitar import _ACTIVATED, _AMPS, _ELEMENTS, _TABLES
 
 NAME = "VST3i: Ample Guitar SC (Ample Sound)"
 FOLDER = "C:\\Users\\me\\Ample Sound"
+
+
+def riff(folder):
+    about = {
+        "Author": "", "Category": "Pop", "Measures": "2", "Time-Signature": "4/4", "Quantize": "1/16", "Tempo": "90",
+        "Type": "Riff", "Key": "Am", "loopMode": "true", "loopStart": "0", "loopEnd": "3840", "Path": folder,
+        "Name": "Birthday", "Ext": ".griff",
+    }  # fmt: skip
+    root = ElementTree.Element("Riff", about)
+    note = {"Velocity": "100", "Off-Velocity": "80", "Begin": "240", "End": "480", "Articulation": "PM", "Fret": "3"}
+    note |= {"NoteID": "48", "Legato": "No Legato", "Muted": "False"}
+    ElementTree.SubElement(ElementTree.SubElement(root, "String", ID="5"), "Note", note)
+    return root
 
 
 def sound(folder=FOLDER, values=None):
@@ -21,21 +50,31 @@ def sound(folder=FOLDER, values=None):
         chord = ElementTree.SubElement(chords, "Chord", ID=str(number), Root="C", Type="Maj", Pos="1")
         for string, fret in zip(range(6, 0, -1), (-1, 3, 2, 0, 1, 0)):
             ElementTree.SubElement(chord, "String", ID=str(string), Fret=str(fret))
-    for number in (1, 2):
-        ElementTree.SubElement(root, "Pattern", ID=str(number), Path=folder, Name=f"Default{number}")
+    for number in range(1, 9):
+        about = {"Author": "", "Category": "Pop", "Time-Signature": "4/4", "Quantize": "1/16", "BPM": "120"}
+        pattern = ElementTree.SubElement(root, "Pattern", about, ID=str(number), Path=folder, Name=f"Default{number}")
+        ElementTree.SubElement(pattern, "Note", Note="72", Velocity="90", Begin="1", End="2")
+    root.append(riff(folder))
+    for id_, key in ((4, "M-Pitch Bend"), (12, "M-Master Vol")):
+        ElementTree.SubElement(root, "Control", ID=str(id_), Parameter=key)
     kept = {}
     for table in _TABLES:
         for name, (key, kind) in table.items():
+            if key in _ELEMENTS and key != "DBName":
+                continue
             low = kind.low if isinstance(kind, Number) else kind.choices[0] if hasattr(kind, "choices") else False
             kept.setdefault(key, kind.write(name, low))
     kept |= {key: "-1" for key in _ACTIVATED.values()}
-    kept |= {f"S-Chord {part} {number}": "0" for part in ("Root", "Type") for number in range(1, 25)}
-    kept |= {"R-Metronome": "0"} | (values or {})
+    kept |= {f"S-Chord {part} {number}": "0" for part in ("Root", "Type", "Pos") for number in range(1, 25)}
+    kept |= values or {}
     pickups = kept.pop("DBName")
     for index, (key, value) in enumerate(kept.items()):
         ElementTree.SubElement(root, "Parameter", Name=key, Value=value, Index=str(index))
     ElementTree.SubElement(root, "DBName", Value=pickups)
     ElementTree.SubElement(root, "Tune-Path", Value=f"{folder}\\Tune_Default.{pickups}")
+    ElementTree.SubElement(root, "Tab-Path", Value=f"{folder}\\Welcome.gp")
+    for id_, value in ((1, 95), (2, 63), (3, 31)):
+        ElementTree.SubElement(root, "Layer", ID=str(id_), Value=str(value))
     return root
 
 
@@ -75,14 +114,14 @@ def test_a_changed_guitar_keeps_what_is_around_it():
 def test_every_setting_keeps_its_ends_and_choices(amp):
     guitar = guitar_of(state())
     guitar["amp"] = amp
-    for parameter in guitar.parameters():
-        if parameter.name == "amp":
-            continue
-        values = parameter.choices or ((parameter.low, parameter.high) if parameter.low is not None else (False, True))
-        for value in values:
-            guitar[parameter.name] = value
-            assert guitar[parameter.name] == value, parameter.name
-            assert after(guitar)[parameter.name] == value
+    parameters = [p for p in guitar.parameters() if p.name != "amp" and not p.name.endswith("_file")]
+    ends = {p.name: p.choices or ((False, True) if p.low is None else (p.low, p.high)) for p in parameters}
+    for place in range(max(map(len, ends.values()))):
+        for name, values in ends.items():
+            guitar[name] = values[place % len(values)]
+            assert guitar[name] == values[place % len(values)], name
+        changed = after(guitar)
+        assert [changed[name] for name in ends] == [guitar[name] for name in ends]
 
 
 def test_values_that_the_plug_in_does_not_have_are_refused():
@@ -155,8 +194,7 @@ def test_chords_that_cannot_be_played_are_refused():
         ((1, "C", "major"), None, "type"),
         ((1, "C", "User"), None, "type"),
         ((1, "C", "7add13"), None, "give its frets"),
-        ((1, "C"), None, "either"),
-        ((1, "C", "Maj"), (0,) * 6, "either"),
+        ((1, "C"), None, "both"),
         ((1, "C"), (0,) * 5, "6 frets"),
         ((1, "C"), (23, 0, 0, 0, 0, 0), "fret"),
     ):
@@ -246,3 +284,225 @@ def test_other_states_are_refused():
     root.remove(root.find("Parameter"))
     with pytest.raises(ValueError, match="version"):
         guitar_of(state(root))
+
+
+def test_a_riff_is_kept():
+    guitar = guitar_of(state())
+    assert guitar.riff.notes == [RiffNote(5, 3, 0.5, 0.5, articulation="Palm Mute")]
+    made = Riff(
+        "Mine",
+        measures=2,
+        time_signature="7/8",
+        notes=[
+            RiffNote(6, 0, 0, 0.5),
+            RiffNote(1, 12, 1, 2, 64, "Natural Harmonic"),
+            RiffNote(4, 5, 3, 0.25, legato="Slide", release_velocity=0, muted=True),
+        ],
+        strums=[
+            RiffStrum(4, 1, (None, 3, 2, 0, 1, 0), "Up", 90, -20, 30, "Palm Mute", None, True, False, ("C", "Maj", 1)),
+            RiffStrum(5, 0.5, None, "Mute 1"),
+        ],
+        noises=[RiffNoise(6, 0.5, "Scratch")],
+        slide_outs=[RiffSlideOut(2.5, 0.5)],
+        chords=[RiffChord(0, 7, "A", "min", "7", None, "G", 2, (5, 7, 5, 5, 5, 5))],
+        curves={"bend": [RiffPoint(0, 0, (0.5, 0.1)), RiffPoint(1, -100)], 2: [RiffPoint(0, 127)]},
+        tempo=90.5,
+        key="F#m",
+        loop=False,
+        loop_end=7,
+    )
+    guitar.riff = made
+    assert after(guitar).riff == made
+    data = state_with(state(), guitar).data
+    assert b'ccName-4="2.Breath"' in data and b'ccName-0="Bend"' in data and b'NoteID="76"' in data
+    assert data.count(FOLDER.encode()) == state().data.count(FOLDER.encode())
+
+
+def test_a_riff_and_a_pattern_are_changed_in_place():
+    guitar = guitar_of(state())
+    guitar.riff.notes.append(RiffNote(6, 1, 1, 1))
+    guitar.patterns[8].strokes.append(Stroke("Damped Up", 16, velocity=1))
+    changed = after(guitar)
+    assert len(changed.riff.notes) == 2 and changed.patterns[8].strokes[1] == Stroke("Damped Up", 16, 1, 1)
+    assert changed.patterns[7] == Pattern("Default7", [Stroke("Down", 1, 2, 90)], category="Pop")
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        dict(notes=[RiffNote(7, 0, 0, 1)]),
+        dict(notes=[RiffNote(1, 23, 0, 1)]),
+        dict(notes=[RiffNote(1, 0, 16, 1)]),
+        dict(notes=[RiffNote(1, 0, 0, 0)]),
+        dict(notes=[RiffNote(1, 0, 0, 1, 0)]),
+        dict(notes=[RiffNote(1, 0, 0, 1, articulation="PM")]),
+        dict(strums=[RiffStrum(0, 1, None)]),
+        dict(strums=[RiffStrum(0, 1, (None,) * 6)]),
+        dict(noises=[RiffNoise(0, 1, "Cough")]),
+        dict(curves={"bend": [RiffPoint(0, 101)]}),
+        dict(curves={11: [RiffPoint(0, 1)]}),
+        dict(curves={n: [RiffPoint(0, 1)] for n in (1, 2, 3, 4, 7)}),
+        dict(time_signature="4/3"),
+        dict(loop_end=17),
+    ],
+)
+def test_riffs_that_the_window_does_not_have_are_refused(wrong):
+    guitar = guitar_of(state())
+    with pytest.raises(ValueError):
+        guitar.riff = Riff(**wrong)
+    assert state_with(state(), guitar) == state()
+
+
+def test_files_of_riffs_and_patterns(tmp_path):
+    riff = Riff("Mine", notes=[RiffNote(6, 0, 0, 0.5)], loop_end=16)
+    riff.save(tmp_path / "Mine.griff")
+    assert Riff.load(tmp_path / "Mine.griff") == riff
+    pattern = Pattern("Mine", [Stroke("Mute 2", 1), Stroke("String 1", 2, 15)], "6/8", "1/8")
+    pattern.save(tmp_path / "Mine.strumseq")
+    assert Pattern.load(tmp_path / "Mine.strumseq") == pattern
+    for wrong in (Stroke("Up", 16, 2), Stroke("Up", 0), Stroke("Left", 1)):
+        with pytest.raises(ValueError):
+            Pattern("Mine", [wrong]).save(tmp_path / "no.strumseq")
+    with pytest.raises(ValueError, match="griff"):
+        Riff.load(tmp_path / "Mine.strumseq")
+
+
+def test_a_riff_of_another_instrument_is_read_as_the_window_does(tmp_path):
+    root = riff(FOLDER)
+    root.find("String/Note").set("Articulation", "Tap")
+    ElementTree.SubElement(
+        root, "Note", FX="1", Velocity="1", Begin="0", End="9", Articulation="Hit Rim", Muted="False"
+    )
+    made = Riff.load(write(tmp_path / "a.griff", root))
+    assert made.notes[0].articulation == "Sustain" and made.noises[0].kind == "Scratch"
+
+
+def test_a_riff_that_cannot_be_read_leaves_the_rest_to_change():
+    root = sound()
+    root.find("Riff").set("Measures", "unknown")
+    guitar = guitar_of(state(root))
+    guitar["capo"] = 2
+    assert after(guitar, state(root))["capo"] == 2
+    with pytest.raises(ValueError):
+        _ = guitar.riff
+
+
+def test_what_is_after_the_last_bar_of_a_file_is_left_out(tmp_path):
+    root = riff(FOLDER)
+    root.set("Measures", "1")
+    root.set("Time-Signature", "2/16")
+    assert Riff.load(write(tmp_path / "a.griff", root)).notes == []
+
+
+def test_the_cabinet_is_muted_as_by_its_buttons():
+    guitar = guitar_of(state())
+    mutes = [f"cabinet_{name}_mute" for name in ("mic1", "mic2", "room", "di")]
+    guitar["cabinet_mic1_solo"] = True
+    assert [guitar[name] for name in mutes] == [False, True, True, True]
+    guitar["cabinet_di_solo"] = True
+    assert [guitar[name] for name in mutes] == [False, True, True, False]
+    guitar["cabinet_mic1_solo"] = guitar["cabinet_di_solo"] = False
+    assert not any(guitar[name] for name in mutes)
+    guitar["cabinet_mute"] = True
+    assert all(guitar[name] for name in mutes)
+
+
+def test_playing_with_reaper_takes_its_tempo():
+    guitar = guitar_of(state())
+    guitar["riff_play"] = guitar["tab_play"] = True
+    assert guitar["riff_sync"] and guitar["tab_sync"]
+
+
+def test_controllers():
+    guitar = guitar_of(state())
+    assert guitar.controllers == {7: ("volume",)}
+    guitar.set_controller(20, "cabinet_volume", "capo")
+    guitar.set_controller(7)
+    changed = after(guitar)
+    assert set(changed.controllers[20]) == {"cabinet_volume", "capo"} and 7 not in changed.controllers
+    data = state_with(state(), guitar).data
+    assert b'ID="25" Parameter="M-Capo"' in data and b'ID="4" Parameter="M-Pitch Bend"' in data
+    with pytest.raises(ValueError):
+        guitar.set_controller(20, "pickups")
+    with pytest.raises(ValueError):
+        guitar.set_controller(128, "pan")
+
+
+def test_positions_of_chords():
+    guitar = guitar_of(state())
+    guitar.set_chord(1, "C", "Maj", position=3)
+    assert after(guitar).chords[1] == Chord("C", "Maj", position=3)
+    assert b'Name="S-Chord Pos 1" Value="2"' in state_with(state(), guitar).data
+    guitar.set_chord(2, "G", "7add13", frets=(3, None, 3, 4, 5, None))
+    assert after(guitar).chords[2] == Chord("G", "7add13", (3, None, 3, 4, 5, None))
+    assert b'Name="S-Chord Pos 2" Value="3"' in state_with(state(), guitar).data
+    with pytest.raises(ValueError):
+        guitar.set_chord(1, "C", "Maj", position=4)
+    with pytest.raises(ValueError):
+        guitar.set_chord(1, "C", position=2, frets=(0,) * 6)
+
+
+def test_files_that_the_plug_in_opens():
+    guitar = guitar_of(state())
+    guitar["tab_file"] = "C:\\Tabs\\Mine.gp5"
+    guitar["sample_file"] = "C:\\Tune_Mine.AGSCNk"
+    assert after(guitar)["tab_file"] == "C:\\Tabs\\Mine.gp5"
+    for name, value in (("tab_file", "a.mid"), ("sample_file", "a.wav"), ("sample_file", "Tune_Mine.AGSCBg")):
+        with pytest.raises(ValueError):
+            guitar[name] = value
+
+
+@pytest.mark.parametrize(
+    "name", ["a.agscstate", "a.gamp", "a.fxcompstate", "a.fxeqstate", "a.fxechostate", "a.fxreverbstate", "a.chords"]
+)
+def test_a_saved_file_brings_everything_back(tmp_path, name):
+    guitar = guitar_of(state())
+    guitar["amp"], guitar["amp_preamp"] = "Lead 800", 7
+    guitar["compressor_ratio"], guitar["eq1_gain"], guitar["reverb_size"] = 4, 3, 50
+    guitar["delay1_high_cut"], guitar["delay3_low_cut_on"], guitar["delay4_volume"] = 5000, True, -6
+    guitar.set_chord(1, "A", "min", position=2)
+    if name == "a.agscstate":
+        guitar.riff.notes.append(RiffNote(6, 1, 1, 1))
+        guitar.patterns[2] = Pattern("Mine", [Stroke("Up", 3)])
+        guitar.set_controller(20, "pan")
+    guitar.save(tmp_path / name, author="me", category="Rock")
+    loaded = guitar_of(state())
+    loaded.load(tmp_path / name)
+    starts = {".gamp": "amp", ".fxcompstate": "comp", ".fxeqstate": "eq", ".fxechostate": "delay",
+              ".fxreverbstate": "reverb", ".agscstate": "", ".chords": "none"}  # fmt: skip
+    start = starts[name.removeprefix("a")]
+    assert loaded.parameters(start) == guitar.parameters(start)
+    if name in ("a.agscstate", "a.chords"):
+        assert loaded.chords == guitar.chords
+    if name == "a.agscstate":
+        assert (loaded.riff, loaded.patterns) == (guitar.riff, guitar.patterns)
+        assert loaded.controllers == guitar.controllers
+
+
+def test_the_sample_editor(tmp_path):
+    root = ElementTree.Element("Infos")
+    samples = ElementTree.SubElement(root, "SampleInfo")
+    for number, (played, note) in enumerate((("Sus6", 40), ("Sus5", 45), ("PM6", 40))):
+        about = {"Articulation": played, "RootNote": str(note), "VelLayer": "0", "Cycle": "1", "Tune": "-10"}
+        ElementTree.SubElement(samples, "Sample", about, ID=str(number), DBName="AGSCNk", Gain="1")
+    edits = SampleEdits.load(write(tmp_path / "Tune_Default.AGSCNk", root))
+    assert edits.pickups == "Neck" and edits.samples[2] == Sample("Palm Mute", 6, 40, 1, 2, -10, 1)
+    assert edits.change(tune=5, gain=0.5, string=6) == 2
+    edits.save(tmp_path / "Tune_Mine.AGSCNk")
+    again = SampleEdits.load(tmp_path / "Tune_Mine.AGSCNk").samples
+    assert [(sample.tune, sample.gain) for sample in again] == [(5, 0.5), (-10, 1), (5, 0.5)]
+    for wrong in (dict(tune=101), dict(gain=-1), dict(string=3, gain=1), dict(string=6)):
+        with pytest.raises(ValueError):
+            edits.change(**wrong)
+
+
+def test_the_midi_setup(tmp_path):
+    root = ElementTree.Element("PROPERTIES")
+    ElementTree.SubElement(root, "VALUE", name="Language", val="English")
+    path = write(tmp_path / "AGSC_info.xml", root)
+    assert MidiSetup.load(path) == MidiSetup()
+    setup = MidiSetup(out=True, export="MIDI Guitar Channels", guitar_mode=True, channels=(1, 2, 3, 4, 5, 6))
+    setup.save(path)
+    assert MidiSetup.load(path) == setup and b"Language" in path.read_bytes()
+    with pytest.raises(ValueError):
+        MidiSetup(channels=(0, 2, 3, 4, 5, 6)).save(path)

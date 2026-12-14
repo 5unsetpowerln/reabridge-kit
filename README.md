@@ -247,7 +247,7 @@ The patterns, and saving `.mb2` files, are not covered.
 
 [Ample Guitar SC](https://www.amplesound.net/) shows REAPER half of its settings, under names of its own.
 `reabridge_kit.ample_guitar` changes all of the guitar, how it is played, its amplifier and its effects by the names of
-its window:
+its window, and writes what its riffer and strummer play, where it can be edited by hand afterwards:
 
 ```python
 from reabridge_kit.ample_guitar import edit_guitar
@@ -274,7 +274,12 @@ The block is one step of the undo history.
   `delay_grid`, where `1/8T` is a triplet and `1/8D` is dotted.
 - `guitar.load(path)` takes over a file that Ample Guitar SC keeps in `Documents/Ample Sound`: a whole sound
   (`.agscstate`), an amplifier (`.gamp`), an effect (`.fxcompstate`, `.fxeqstate`, `.fxechostate`, `.fxreverbstate`)
-  or the 24 chords of the strummer (`.chords`).
+  or the 24 chords of the strummer (`.chords`). `guitar.save(path)` writes one, which the window lists if it is in the
+  folder of its kind.
+- `cabinet_mic1_solo` and the like, `cabinet_mute` and `cabinet_solo` change the mutes of the four sources as the
+  buttons do. The end of the last solo ends all the mutes.
+- `guitar.set_controller(20, "cabinet_volume")` lets the MIDI controller 20 move a setting from one end to the other,
+  and `guitar.controllers` tells what is assigned.
 - `read_guitar(synth)` gives the guitar without changing anything.
 
 **Notes.** The notes 40 to 86 sound as written. The manual calls them E1 to D5, an octave lower than REAPER. Those below
@@ -296,6 +301,47 @@ choose how the next ones are played, and stay chosen until another is played, bu
 
 With `auto_legato`, overlapping notes on one string slide or are hammered without the keys.
 
+**Riffs.** `guitar.riff` is what the riffer holds: notes on strings and frets, strums, noises and curves, which a person
+sees and edits in its piano roll or tablature. Times are in beats, which are quarter notes:
+
+```python
+from reabridge_kit.ample_guitar import Riff, RiffNoise, RiffNote, RiffPoint, RiffStrum
+
+async with edit_guitar(project, synth, "a riff") as guitar:
+    guitar.riff = Riff(
+        "Verse",
+        measures=2,
+        key="Am",
+        notes=[
+            RiffNote(string=5, fret=0, start=0, length=1),
+            RiffNote(5, 3, 1, 1, articulation="Palm Mute"),
+            RiffNote(4, 2, 2, 1.25, velocity=80, legato="Slide"),        # into the next note, which it overlaps
+            RiffNote(4, 5, 3, 1),
+        ],
+        strums=[RiffStrum(4, 2, (None, 0, 2, 2, 1, 0)), RiffStrum(6, 1, (None, 0, 2, 2, 1, 0), "Up")],
+        noises=[RiffNoise(7.5, 0.5, "Scratch")],
+        curves={"bend": [RiffPoint(3, 0, (0.5, 0.5)), RiffPoint(4, 100), RiffPoint(4.01, 0)]},
+    )
+    guitar["riff_play"] = True
+```
+
+- With `riff_play`, the riff sounds while REAPER plays or renders. Its first bar is the start of the project, and the
+  tempo is that of REAPER. It is played once even if `loop` is on, so write the repetitions as notes.
+- `guitar.riff.notes` and the rest can be changed in place. `Riff.load(path)` and `riff.save(path)` are for the `.griff`
+  files in `Riff4`. Those made for instruments with more strings or frets are read, but refused by this guitar.
+- `curves` are the bend, in percent of `bend_range`, and up to three others of the MIDI controllers 1 (vibrato), 2, 3, 4,
+  7 (volume), 8, 64 and 118. The bend leaves open strings as they are, unless `poly_bend` is on.
+- `legato` (`Slide` or `Hammer-On & Pull-Off`) leads into the next note on the same string. It is heard only if the note
+  lasts until after the next one has started: notes that just touch are picked.
+- A note or a strum has one of the articulations `Sustain`, `Palm Mute`, `Natural Harmonic`, `Pinch Harmonic`, `Slide In`
+  and `Slide Guitar`. Other ones, which riffs for other instruments have, are read as `Sustain`.
+- The pitch follows the tuning of the string and the capo. A `Natural Harmonic` sounds an octave above its fret.
+- `chords` is the lane above the notes. It tells the harmony and does not sound.
+
+**Tabs.** `guitar["tab_file"]` is a Guitar Pro file (`.gp`, `.gpx`, `.gp3` to `.gp5`), by its path on the machine REAPER
+runs on, and `tab_play` plays its `tab_track` with REAPER. If there is no such file, Ample Guitar SC keeps the one before.
+Turning a tab into a riff is left to the button in its window.
+
 **Chords.** While `strum` is on, the notes 36 to 59 choose one of 24 chords, and others strum it:
 
 ```python
@@ -303,6 +349,7 @@ async with edit_guitar(project, synth, "chords to strum") as guitar:
     guitar["strum"] = True
     guitar.set_chord(1, "A", "min")                            # note 36
     guitar.set_chord(2, "D", frets=(None, None, 0, 2, 3, 2))   # note 37; of the 6th string to the 1st
+    guitar.set_chord(3, "A", "min", position=2)                # note 38; there are three positions along the neck
 ```
 
 | Note | |
@@ -314,13 +361,41 @@ async with edit_guitar(project, synth, "chords to strum") as guitar:
 
 Ample Guitar SC plays `m7add11` and `7add13` as major chords, so these have to be given as frets.
 
-Giving the number of a choice that does not exist makes Ample Guitar SC throw an error or end REAPER, so other values
-than those of `parameters()` are refused, and so are such files.
+**Patterns.** `guitar.patterns` are the 8 strum patterns, each of strokes in 16 cells. The notes 60, 61, 63, 66, 68, 70,
+73 and 75 play them with the chord chosen last:
 
-Not covered are the riffer, the tab player, the patterns of the strummer (`load()` takes over those in an `.agscstate`),
-which a MIDI item does as well, the assignments of MIDI controllers, the positions of a chord (give its frets), and
-saving files. Solo, and the mute of the whole cabinet, are ignored when REAPER loads Ample Guitar SC, so they are none of
-the settings. Nothing tells the names of the four `amp_predrive_type` of `Metal Double`, so they are numbers.
+```python
+from reabridge_kit.ample_guitar import Pattern, Stroke
+
+async with edit_guitar(project, synth, "a strum pattern") as guitar:
+    guitar.patterns[1] = Pattern("Mine", [Stroke("Down", 1, 4), Stroke("Up", 7, 2, velocity=80), Stroke("Mute 1", 9)])
+```
+
+`Pattern.load(path)` and `pattern.save(path)` are for the `.strumseq` files in `Strum Patterns`.
+
+**Samples.** What the sample editor changes is kept in a file for each choice of `pickups`, and a guitar uses the one that
+`sample_file` names, by its path on the machine REAPER runs on:
+
+```python
+from reabridge_kit.ample_guitar import SampleEdits
+
+edits = SampleEdits.load(folder / "AGSC/Tune/Tune_Default.AGSCNk")
+edits.change(gain=0.8, string=6, articulation="Palm Mute")
+edits.save(folder / "AGSC/Tune/Tune_Mine.AGSCNk")
+```
+
+**MIDI output and MIDI guitars.** These settings are no part of a project. Ample Guitar SC keeps them for all projects of a
+user in `AGSC/Configs/AGSC_info.xml`, and reads them when it is added or a project is opened:
+
+```python
+from reabridge_kit.ample_guitar import MidiSetup
+
+MidiSetup(out=True, export="MIDI Guitar Channels").save(folder / "AGSC/Configs/AGSC_info.xml")
+```
+
+Giving the number of a choice that does not exist makes Ample Guitar SC throw an error or end REAPER, so other values
+than those of `parameters()` are refused, and so are such files. Nothing tells the names of the four `amp_predrive_type`
+of `Metal Double`, so they are numbers. All of this is for the VST3 version.
 
 ## Making guitar and bass sounds with AmpliTube 5
 

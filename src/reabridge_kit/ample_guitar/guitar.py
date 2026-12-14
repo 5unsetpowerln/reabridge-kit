@@ -13,6 +13,19 @@ from pathlib import Path
 from reabridge import EffectState
 
 from .._settings import Number, Parameter, Value, check_choice, check_number, check_switch, describe
+from .files import read_xml, write_xml
+from .riff import (
+    CATEGORIES,
+    CHORD_TYPES,
+    ROOTS,
+    Pattern,
+    Riff,
+    check_frets,
+    element_of_pattern,
+    element_of_riff,
+    pattern_of,
+    riff_of,
+)
 
 
 class _Switch:
@@ -57,7 +70,24 @@ class _Numbered(_Named):
         return super().read(f"{float(text):g}")  # 2.0000 in files
 
 
-_Kind = Number | _Switch | _Named
+class _File:
+    """The path of a file, on the machine REAPER runs on."""
+
+    def __init__(self, what: str, *suffixes: str) -> None:
+        self._what, self._suffixes = what, suffixes
+
+    def read(self, text: str) -> str:
+        return text
+
+    def write(self, name: str, value: Value) -> str:
+        if not isinstance(value, str):
+            raise TypeError(f"{name} is a path, not {value!r}")
+        if not value.lower().endswith(self._suffixes):
+            raise ValueError(f"{name} is {self._what} ({', '.join(self._suffixes)}), not {value!r}")
+        return value
+
+
+_Kind = Number | _Switch | _Named | _File
 _Settings = dict[str, tuple[str, _Kind]]  # by name: the Parameter it is kept as, and how
 
 _ZERO, _MINUS = _Switch("0"), _Switch("-1")
@@ -131,6 +161,34 @@ _GUITAR: _Settings = {
     "strum_time_random": ("S-Hum ST All", Number(0, 100, "ms")),
     "strum_separation": ("S-Hum ST Each", Number(0, 100, "%")),
     "strum_velocity_random": ("S-Hum Strum Vel", Number(0, 50)),
+    "pattern_shown": ("S-Pattern Index", Number(1, 8, step=1, show=lambda n: n + 1, keep=lambda n: n - 1)),
+    "pattern_swing": ("S-SEQ Swing", Number(0, 100, "ticks")),
+    "pattern_sync": ("S-SEQ Sync Tog", _ZERO),
+    "hold_pedal": ("Hold Pedal Tog", _ZERO),
+    "riff_play": ("R-Sync Host Playback Toggle", _ZERO),
+    "riff_sync": ("R-Sync Toggle", _ZERO),
+    "riff_metronome": ("R-Metronome", _ZERO),
+    "riff_feedback": ("R-Feedback", _ZERO),
+    "riff_insert_velocity": ("R-Insert Vel", Number(1, 127, step=1)),
+    "tab_file": ("Tab-Path", _File("a Guitar Pro file", ".gp", ".gpx", ".gp3", ".gp4", ".gp5")),
+    "tab_play": ("T-Playback Toggle", _ZERO),
+    "tab_sync": ("T-Sync Toggle", _ZERO),
+    "tab_loop": ("T-Loop Toggle", _ZERO),
+    "tab_track": ("T-Track Index", Number(1, 128, step=1, show=lambda n: n + 1, keep=lambda n: n - 1)),
+    "tab_velocity": ("T-Vel Prop", Number(0, 100, "%")),
+    "tab_velocity_random": ("T-Vel Hum", Number(0, 50)),
+    "tab_time_random": ("T-Swing", Number(0, 100, "ticks")),
+    "tab_strum_time": ("T-Strum T Prop", Number(0, 100, "%")),
+    "tab_strum_time_fixed": ("T-Fixed by Strum", _ZERO),
+    "sample_file": ("Tune-Path", _File("a file of the sample editor", ".agscnk", ".agscbt", ".agscmb", ".agscbg")),
+    **{f"velocity_layer{n}": (f"Layer {n}", Number(1, 127, step=1)) for n in range(1, 4)},
+}
+# Kept outside of the Parameters, each as the Value of an element.
+_ELEMENTS = {
+    "DBName": "DBName",
+    "Tab-Path": "Tab-Path",
+    "Tune-Path": "Tune-Path",
+    **{f"Layer {n}": f"Layer[@ID='{n}']" for n in range(1, 4)},
 }
 
 
@@ -266,7 +324,12 @@ for _name, _kept in (("mic1", "Mic1"), ("mic2", "Mic2"), ("room", "Room"), ("di"
     else:
         _CABINET[f"cabinet_{_name}_pan"] = (f"AMP-Cabinet {_kept} Pan", _PAN)
     _CABINET[f"cabinet_{_name}_mute"] = (f"AMP-Cabinet {_kept} Mute", _MINUS)
+    _CABINET[f"cabinet_{_name}_solo"] = (f"AMP-Cabinet {_kept} Solo", _MINUS)
     _CABINET[f"cabinet_{_name}_invert"] = (f"AMP-Cabinet {_kept} Inverted", _MINUS)
+
+_CABINET["cabinet_mute"] = ("AMP-Cabinet Mute", _MINUS)
+_CABINET["cabinet_solo"] = ("AMP-Cabinet Solo", _MINUS)
+_SOURCES = ("cabinet_mic1", "cabinet_mic2", "cabinet_room", "cabinet_di")
 
 _NOTES = ("1/1", "1/2", "1/4", "1/8", "1/16", "1/32")
 
@@ -339,14 +402,12 @@ _ACTIVATED = {f"eq{n}_on": f"FX-EQ-Activated{n}" for n in range(1, 9)} | {
 
 _TABLES = (_GUITAR, _AMP, _CABINET, _EFFECTS, *(amp.settings for amp in _AMPS.values()))
 
-_ROOTS = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-_CHORD_TYPES = (
-    "Maj", "min", "7", "M7", "m7", "sus2", "sus4", "6", "5", "oct", "aug", "dim", "madd11", "sus2add11", "add9",
-    "add9add11", "madd9add11", "6add11", "madd9", "m9", "add11", "m7add11", "M9", "M7b5", "M7add#11", "M7add13", "7#9",
-    "7b5", "7b9", "7sus2", "7sus4", "9", "m11", "7add13", "dim7", "m6", "m7b5", "mM7", "aug7", "7add11", "6/9", "User",
-)  # fmt: skip
 _AS_MAJOR = ("m7add11", "7add13")  # as rendered
-_FRETS = 22
+_POSITIONS = 3
+_OWN_FRETS = 4  # the position of a chord that has a name, and frets of its own
+
+# MIDI controllers are kept as their number and this, which leaves room for the pitch bend and others.
+_FIRST_CONTROLLER = 5
 
 # What the files hold, by their extension: the root, and how the names of the Parameters begin.
 _FILES = {
@@ -364,13 +425,14 @@ _FILES = {
 class Chord:
     """One of the 24 chords that the strummer plays.
 
-    frets are those of the 6th string to the 1st, where None is a string that is not played. Only the type "User" has
-    them: Ample Guitar SC chooses those of the others.
+    Ample Guitar SC fingers a chord in one of three positions along the neck, unless it has frets: those of the 6th
+    string to the 1st, where None is a string that is not played. Those without a type of chord have the type "User".
     """
 
     root: str
     type: str
     frets: tuple[int | None, ...] | None = None
+    position: int = 1
 
 
 class Guitar:
@@ -381,11 +443,16 @@ class Guitar:
         guitar["amp_preamp"] = 6
 
     guitar.parameters() tells the settings. Those that begin with "amp_" depend on the amplifier.
+
+    guitar.riff is what the riffer holds, and guitar.patterns the 8 patterns of the strummer. Change them in place, or
+    put others there.
     """
 
     def __init__(self, root: ElementTree.Element) -> None:
         self._root = root
         self._parameters = {element.get("Name"): element for element in root.iter("Parameter")}
+        self._riff: Riff | None = None  # until it is asked for
+        self._patterns: dict[int, Pattern] | None = None
 
     def __getitem__(self, name: str) -> Value:
         key, kind = self._setting(name)
@@ -399,7 +466,13 @@ class Guitar:
         text = kind.write(name, value)
         if name == "amp" and text != self._text(key):
             self["cabinet"] = _AMPS[value].cabinet  # as the window does
+        if name == "sample_file":
+            self._check_sample_file(value)
         self._set_text(key, text)
+        if name.startswith("cabinet_"):
+            self._mute_sources(name, value)
+        if name in ("riff_play", "tab_play") and value:
+            self[name.replace("play", "sync")] = True  # as the window does
         if name in _ACTIVATED and value:
             self._set_text(_ACTIVATED[name], "1")
 
@@ -420,45 +493,141 @@ class Guitar:
         """The chords of the strummer, by their numbers from 1 to 24."""
         result = {}
         for element in self._child("Chords").findall("Chord"):
-            type_ = element.get("Type")
-            frets = None
-            if type_ == "User":
+            number, type_ = int(element.get("ID")), element.get("Type")
+            frets, position = None, int(float(self._text(f"S-Chord Pos {number}"))) + 1
+            if type_ == "User" or position == _OWN_FRETS:
                 kept = {string.get("ID"): int(string.get("Fret")) for string in element.findall("String")}
-                frets = tuple(fret if (fret := kept[str(n)]) >= 0 else None for n in range(6, 0, -1))
-            result[int(element.get("ID"))] = Chord(element.get("Root"), type_, frets)
+                frets, position = tuple(fret if (fret := kept[str(n)]) >= 0 else None for n in range(6, 0, -1)), 1
+            result[number] = Chord(element.get("Root"), type_, frets, position)
         return result
 
     def set_chord(
-        self, number: int, root: str, type: str | None = None, *, frets: Sequence[int | None] | None = None
+        self,
+        number: int,
+        root: str,
+        type: str | None = None,
+        *,
+        position: int = 1,
+        frets: Sequence[int | None] | None = None,
     ) -> None:
         """Changes a chord of the strummer, which has the numbers 1 to 24.
 
             guitar.set_chord(1, "A", "min")
+            guitar.set_chord(3, "A", "min", position=2)  # of the three ways to finger it along the neck
             guitar.set_chord(2, "D", frets=(None, None, 0, 2, 3, 0))  # of the 6th string to the 1st
+
+        With a type and frets, the window shows the name of the type, and the frets are played.
         """
         check_number("the number of a chord", number, 1, 24, step=1)
-        check_choice("the root of a chord", root, _ROOTS)
-        if (type is None) == (frets is None):
-            raise ValueError("a chord has either a type or frets")
+        check_choice("the root of a chord", root, ROOTS)
+        if type is None and frets is None:
+            raise ValueError("a chord has a type, frets or both")
+        own = type is not None and frets is not None
         if type is None:
             type = "User"
-        elif type in _AS_MAJOR:
+        elif type in _AS_MAJOR and not own:
             raise ValueError(f"Ample Guitar SC plays {type} as a major chord: give its frets")
         else:
-            check_choice("the type of a chord", type, [t for t in _CHORD_TYPES[:-1] if t not in _AS_MAJOR])
+            check_choice("the type of a chord", type, [t for t in CHORD_TYPES[:-1] if own or t not in _AS_MAJOR])
+        check_number("the position of a chord", position, 1, _POSITIONS, step=1)
         if frets is not None:
-            if len(frets) != 6:
-                raise ValueError(f"a chord has 6 frets, not {len(frets)}")
-            for fret in frets:
-                if fret is not None:
-                    check_number("a fret", fret, 0, _FRETS, step=1)
+            if position != 1:
+                raise ValueError("a chord given by its frets has no position")
+            check_frets(frets)
         element = self._child("Chords").find(f"Chord[@ID='{number}']")
         element.set("Root", root)
         element.set("Type", type)
+        element.set("Pos", str(_OWN_FRETS if own else int(position)))
         if frets is not None:
             for string, fret in zip(range(6, 0, -1), frets):
                 element.find(f"String[@ID='{string}']").set("Fret", str(-1 if fret is None else int(fret)))
         self._show_chords()
+
+    @property
+    def riff(self) -> Riff:
+        """What the riffer holds. It is heard while REAPER plays if riff_play is on, from the start of the project."""
+        if self._riff is None:
+            self._riff = riff_of(self._child("Riff"))
+        return self._riff
+
+    @riff.setter
+    def riff(self, riff: Riff) -> None:
+        element_of_riff(riff)  # raises an error if it cannot be kept
+        self._riff = riff
+
+    @property
+    def patterns(self) -> dict[int, Pattern]:
+        """The patterns of the strummer, by their numbers from 1 to 8."""
+        if self._patterns is None:
+            self._patterns = {int(element.get("ID")): pattern_of(element) for element in self._root.findall("Pattern")}
+        return self._patterns
+
+    @property
+    def controllers(self) -> dict[int, tuple[str, ...]]:
+        """What each MIDI controller moves from one end to the other, by its number.
+
+        Settings of amplifiers other than the one in use are called as Ample Guitar SC keeps them.
+        """
+        names = {key: name for name, (key, _) in self._settings().items()}
+        result: dict[int, tuple[str, ...]] = {}
+        for element in self._root.findall("Control"):
+            number, key = int(element.get("ID")) - _FIRST_CONTROLLER, element.get("Parameter")
+            if number >= 0:
+                result[number] = (*result.get(number, ()), names.get(key, key))
+        return result
+
+    def set_controller(self, number: int, *names: str) -> None:
+        """Lets a MIDI controller move these settings, in place of those it moved. Without any, it moves nothing.
+
+        guitar.set_controller(20, "cabinet_volume")
+        """
+        check_number("the number of a MIDI controller", number, 0, 127, step=1)
+        keys = []
+        for name in names:
+            key, kind = self._setting(name)
+            if key in _ELEMENTS:
+                raise ValueError(f"a MIDI controller cannot move {name}")
+            keys.append(key)
+        id_ = str(int(number) + _FIRST_CONTROLLER)
+        elements = [element for element in self._root if element.tag == "Control"]
+        place = list(self._root).index(elements[0]) if elements else len(self._root)
+        for element in elements:
+            if element.get("ID") == id_:
+                self._root.remove(element)
+        for key in keys:
+            self._root.insert(place, ElementTree.Element("Control", ID=id_, Parameter=key))
+
+    def save(self, path: str | os.PathLike[str], *, author: str = "", category: str = "Other") -> None:
+        """Writes what load() reads, by the extension of the path, which is one of the machine this program runs on.
+
+        The window lists what is in the folders of Documents/Ample Sound: AGSC/Presets4 for .agscstate, AMP/Guitar for
+        .gamp, FX/Compressor, FX/EQ, FX/Echo and FX/Reverb for the effects, and Chord Banks for .chords. The riff and
+        the patterns have a save() of their own.
+        """
+        path = Path(path)
+        tag, start = self._file(path)
+        check_choice("the category of a file", category, CATEGORIES)
+        self._put_music()
+        if tag == "AEG_STATE":
+            element = ElementTree.fromstring(ElementTree.tostring(self._root))
+            element.attrib |= {"Name": path.stem, "Lib": str(self["pickups"])}
+            for name, usual in (("Dist", "Clean"), ("Type", "Rhythm")):  # only what the window sorts by
+                element.attrib.setdefault(name, usual)
+        elif tag == "Chords":
+            element = ElementTree.fromstring(ElementTree.tostring(self._child("Chords")))
+            for name in ("Path", "Name"):
+                element.attrib.pop(name, None)
+        else:
+            element = ElementTree.Element(tag, {"Ver": "3.0.0"} if tag == "amp" else {})
+            for name, parameter in self._parameters.items():
+                if name.startswith(start):
+                    kept = ElementTree.SubElement(element, "Parameter", parameter.attrib)
+                    if tag != "amp":
+                        kept.attrib.pop("Index", None)
+                    if start == "FX-Delay-":
+                        kept.set("Name", _delay_name_in_file(name))
+        element.attrib |= {"Author": author, "Category": category, "Rating": "0"}
+        write_xml(path, path.suffix.lower(), element)
 
     def load(self, path: str | os.PathLike[str]) -> None:
         """Takes over a file of Ample Guitar SC, which keeps them in Documents/Ample Sound.
@@ -468,16 +637,9 @@ class Guitar:
         runs on. ValueError is raised, and nothing is changed, if it is not such a file.
         """
         path = Path(path)
-        try:
-            tag, start = _FILES[path.suffix.lower()]
-        except KeyError:
-            raise ValueError(f"{path} is none of {', '.join(_FILES)}") from None
-        try:
-            file = ElementTree.fromstring(path.read_bytes())
-        except ElementTree.ParseError as e:
-            raise ValueError(f"{path} is not a file of Ample Guitar SC: {e}") from None
-        if file.tag != tag:
-            raise ValueError(f"{path} is not what its extension says: it holds {file.tag!r}, not {tag!r}")
+        tag, start = self._file(path)
+        file = read_xml(path, path.suffix.lower(), tag, lambda element: element)
+        self._put_music()
         new = Guitar(ElementTree.fromstring(ElementTree.tostring(self._root)))
         try:
             new._take_parameters(file, start)
@@ -492,6 +654,48 @@ class Guitar:
 
     def __repr__(self) -> str:
         return f"<Guitar {self['pickups']}, {self['amp']}>"
+
+    @staticmethod
+    def _file(path: Path) -> tuple[str, str]:
+        try:
+            return _FILES[path.suffix.lower()]
+        except KeyError:
+            raise ValueError(f"{path} is none of {', '.join(_FILES)}") from None
+
+    def _put_music(self) -> None:
+        """Puts the riff and the patterns back where they came from, if they were changed."""
+        if self._riff is not None and self._riff != riff_of(old := self._child("Riff")):
+            new = element_of_riff(self._riff)
+            new.attrib |= {"Path": old.get("Path", ""), "Name": self._riff.name, "Ext": ".griff", "ccAtTop": ""}
+            self._root[list(self._root).index(old)] = new
+        if self._patterns is None:
+            return
+        elements = {int(element.get("ID")): element for element in self._root.findall("Pattern")}
+        if self._patterns.keys() != elements.keys():
+            raise ValueError(f"the patterns are those from 1 to {len(elements)}, not {sorted(self._patterns)}")
+        for number, old in elements.items():
+            pattern = self._patterns[number]
+            if pattern != pattern_of(old):
+                new = element_of_pattern(pattern)
+                new.attrib |= {"ID": str(number), "Path": old.get("Path", ""), "Name": pattern.name}
+                self._root[list(self._root).index(old)] = new
+
+    def _mute_sources(self, name: str, value: Value) -> None:
+        """Changes the mutes and solos of the cabinet with each other, as its buttons do: only the mutes are heard."""
+        if name in ("cabinet_mute", "cabinet_solo"):
+            for source in _SOURCES:
+                key, kind = self._setting(source + name.removeprefix("cabinet"))
+                self._set_text(key, kind.write(name, value))
+        if name.endswith("_solo"):
+            alone = [bool(self[f"{source}_solo"]) for source in _SOURCES]
+            for source, solo in zip(_SOURCES, alone):
+                key, kind = self._setting(f"{source}_mute")
+                self._set_text(key, kind.write(name, any(alone) and not solo))
+
+    def _check_sample_file(self, path: str) -> None:
+        kept = self._text("DBName")
+        if not path.lower().endswith("." + kept.lower()):
+            raise ValueError(f"the sample_file of the pickups {self['pickups']} ends with .{kept}, not as {path!r}")
 
     # Where each setting is kept
 
@@ -519,13 +723,12 @@ class Guitar:
         return element
 
     def _text(self, key: str) -> str:
-        return self._child("DBName").get("Value") if key == "DBName" else self._parameters[key].get("Value")
+        return (self._child(_ELEMENTS[key]) if key in _ELEMENTS else self._parameters[key]).get("Value")
 
     def _set_text(self, key: str, text: str) -> None:
+        (self._child(_ELEMENTS[key]) if key in _ELEMENTS else self._parameters[key]).set("Value", text)
         if key != "DBName":
-            self._parameters[key].set("Value", text)
             return
-        self._child("DBName").set("Value", text)
         tune = self._child("Tune-Path")  # Ample Guitar SC has one for each of the pickups
         tune.set("Value", re.sub(r"\.AGSC\w+$", f".{text}", tune.get("Value")))
 
@@ -557,14 +760,20 @@ class Guitar:
         for element in list(file):
             if element.tag in ("Chords", "Pattern", "Riff", "Layer"):
                 self._take_child(element)
+        for element in self._root.findall("Control"):
+            self._root.remove(element)
+        self._root.extend(file.findall("Control"))
         self._set_text("DBName", file.find("DBName").get("Value"))
         self._root.set("Name", file.get("Name"))
 
     def _show_chords(self) -> None:
-        """The window shows other values than those that are played."""
+        """The roots and types are played as the chords have them, and shown from here. The positions are only here."""
+        for element in self._child("Chords").findall("Chord"):
+            position = min(max(int(element.get("Pos")), 1), _OWN_FRETS)
+            self._set_text(f"S-Chord Pos {element.get('ID')}", str(position - 1))
         for number, chord in self.chords.items():
-            self._set_text(f"S-Chord Root {number}", str(_ROOTS.index(chord.root)))
-            self._set_text(f"S-Chord Type {number}", str(_CHORD_TYPES.index(chord.type)))
+            self._set_text(f"S-Chord Root {number}", str(ROOTS.index(chord.root)))
+            self._set_text(f"S-Chord Type {number}", str(CHORD_TYPES.index(chord.type)))
 
     def _check(self) -> None:
         """Raises an error if a choice is not one that Ample Guitar SC has, which can end REAPER.
@@ -581,6 +790,7 @@ class Guitar:
                     kind.write(name, value)
         if sorted(self.chords) != list(range(1, 25)):
             raise ValueError("it has not 24 chords")
+        _ = self.riff, self.patterns
 
 
 def _delay_name(name: str) -> str:
@@ -589,6 +799,14 @@ def _delay_name(name: str) -> str:
         cut, enable, n = match.groups()
         return f"FX-Delay-{cut}{'-' if int(n) < 3 else ''}{'Enabled' if enable else 'Freq'}{n}"
     return name.replace("Volume Gain", "VolumeGain")
+
+
+def _delay_name_in_file(name: str) -> str:
+    """The name in an .fxechostate of a Parameter in the state."""
+    if match := re.fullmatch(r"FX-Delay-(Highcut|Lowcut)-?(Enabled|Freq)(\d)", name):
+        cut, what, n = match.groups()
+        return f"FX-Delay-{cut}{' Enable' if what == 'Enabled' else ''}{n}"
+    return name.replace("VolumeGain", "Volume Gain")
 
 
 _HEADER = 16
@@ -602,6 +820,7 @@ def guitar_of(state: EffectState) -> Guitar:
 def state_with(state: EffectState, guitar: Guitar) -> EffectState:
     """The state of an Ample Guitar SC with another guitar."""
     before, root, after = _unwrap(state)
+    guitar._put_music()
     tree = ElementTree.tostring(guitar._root)
     if tree == ElementTree.tostring(root):
         return state
@@ -622,7 +841,7 @@ def _unwrap(state: EffectState) -> tuple[bytes, ElementTree.Element, bytes]:
         start, end = data.index(b"<AEG_STATE", _HEADER), data.rindex(end_tag) + len(end_tag)
         root = ElementTree.fromstring(data[start:end])
         guitar = Guitar(root)
-        if not all(key in (*guitar._parameters, "DBName") for table in _TABLES for key, _ in table.values()):
+        if not all(key in (*guitar._parameters, *_ELEMENTS) for table in _TABLES for key, _ in table.values()):
             raise ValueError
         _ = guitar["pickups"], guitar["amp"], guitar.chords
     except (ValueError, ElementTree.ParseError):
