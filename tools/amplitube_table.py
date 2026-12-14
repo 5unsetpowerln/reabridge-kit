@@ -27,12 +27,15 @@ from reabridge_kit.amplitube.state import EMPTY, plain, program_of, state_with_p
 
 TABLE = pathlib.Path(__file__).parents[1] / "src/reabridge_kit/amplitube/table.json"
 
-# These have knobs that depend on others of theirs, and crashed REAPER when given values far off.
-LOCKED = ("X-DRIVE", "X-SPACE", "X-TIME", "X-VIBE", "TONEX", "TONEX Stomp", "Custom IR")
-# What the window needs, and what follows from other knobs.
+# Each has 16 algorithms with knobs of their own. A number of an algorithm that is far off crashes REAPER.
+ALGORITHMIC = ("X-DRIVE", "X-SPACE", "X-TIME", "X-VIBE")
+ALGORITHMS = 16
+# What the window needs, what follows from other knobs, and what a mere number or text cannot tell.
 HIDDEN = re.compile(
     r"Bypass|FullScreen|GUILoadComplete|.*DSP.*|Led.*_CarvinV3M|Data.*_MarshallJMP1|CurrentTap|.*CurrentPageSelected"
-    r"|Mode_(Graphic|Parametric)EQ|CabModel|Mic[01].*|Room(Mic)?Type|HighLevel"
+    r"|Mode_(Graphic|Parametric)EQ|Mic[01].*|Room(Mic)?Type|HighLevel|ToneModel(GUID|Name)|CustomIR.*"
+    # Of the pedals with algorithms: the ends of an expression pedal, and a tempo that REAPER's goes before.
+    r"|Algo|PresetName|[A-Z0-9_-]+(_ts)?_[AB]|cab_model_[AB]|bpm|bpm_mode|expression_enable"
 )
 # The speakers to choose from are of 12 inches. In these cabinets they change nothing, as rendering showed.
 OWN_SPEAKERS = (
@@ -41,13 +44,16 @@ OWN_SPEAKERS = (
     "'59 Bassman", "Bass 810 Pro", "Champion 600", "'65 Princeton", "'57 Champ", "1x8 '57 Custom Champ",
     "1x15 '57 Custom Pro-Amp", "3x10 '57 Bandmaster", "4x10 '65 Super Reverb", "1x15 '53 Bassman", "2x15 Closed B J130",
     "2x15 Closed D J130", "1x15 OBC 115", "4x10 OBC 410", "8x10 OBC 810", "1x15 Bass Vintage", "4x10 Open Vintage",
-    "4x10 NY410", "122", "122A", "147", "3300W", "G37", "Studio 12", "Boston Cab Sim",
+    "4x10 NY410", "122", "122A", "147", "3300W", "G37", "Studio 12",
 )  # fmt: skip
+FIXED = {"Boston Cab Sim": "fixed", "Custom IR": "none"}  # without microphones to place, or without any
 ROTARY = ("122", "122A", "147", "3300W", "G37", "Studio 12")
 
 BEATS = [f"1/{length}{kind}" for length in (1, 2, 4, 8, 16, 32) for kind in ("d", "", "t")]
 INTERVALS = ["LowOct", *(f"Low{i}th" for i in range(7, 1, -1)), "Unison", "2nd"]
 INTERVALS += ["3nd", "4nd", "5nd", "6nd", "7nd", "OctUp"]
+# The lengths of notes that a number stands for, as the delays in the sound showed.
+NOTES = [f"1/{length}{kind}" for length in (32, 16, 8, 4, 2, 1) for kind in ("", "d", "t")]
 HERTZ = [f"{i} Hz" for i in (27, 33, 47, 56, 82, 100, 150, 180, 220, 270, 330, 390, 470, 560, 680, 820, 1000, 1200)]
 HERTZ += [f"{i} kHz" for i in (1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10, 12, 15, 18)]
 # What the knobs with texts may take. Those that go with its first value are tried on each.
@@ -70,6 +76,13 @@ TEXTS = [
     ["CLN 1", "CLN 2", "EDGE", "DIST"], ["-10 dB", "-6 dB", "MAX"],
     [f"{i:+d} dB" if i else "0 dB" for i in range(-20, 22, 2)],
     ["LEFT", "CENTER", "RIGHT"], [f"Ch{i}Switch" for i in (1, 2, 3, 4)], ["CH1", "CH2", "CH3"], ["N", "B1", "B2"],
+    ["Pre", "Post"], ["Cab", "VIR"], ["Condenser 414", "Dynamic 57", "Ribbon 121"],
+    ["Spring 1", "Spring 2", "Spring 3", "Room", "Plate"],
+    ["16 DK", "18 CHAMP", "110 TONE", "112 DLX", "112 MARK", "112 CALI", "112 MAZ", "112 TINY", "115 BMAN",
+     "115 SVX", "212 TWIN", "212 BLUE", "212 H70", "212 JAZZ", "212 OPEN", "212 PPC", "212 REHO", "212 DZ",
+     "410 SVX", "412 1960", "412 B30", "412 B8000", "412 B9000", "412 DBAG", "412 PPC", "412 RETS", "412 RKB",
+     "412 RKV", "412 PIG", "412 GRN", "412 XXL", "412 STD", "412 BS", "412 HW", "412 F1", "412 T1", "412 V1",
+     "412 M1", "810 SVX", "810 OBC"],
     ["Edge", "Crunch", "Mark 1"], ["MK 2", "MK 4", "Extreme"], ["180 Degrees", "90 Degrees"],
 ]  # fmt: skip
 NUMBERS = [str(i) for i in (*range(25), 50, 70, 80, 90, 100)]
@@ -158,11 +171,12 @@ def _gear_at(program: ET.Element, place: tuple, guid: str, knobs: dict[str, str]
     element.attrib.update(knobs)
 
 
-async def ask_knobs(ask: Asker, gear: dict[tuple, str]) -> dict[tuple, dict[str, list]]:
+async def ask_knobs(ask: Asker, gear: dict[tuple, str], algorithm: int | None = None) -> dict[tuple, dict[str, list]]:
     """The knobs of each gear as [first value, kind], by the name they are kept under."""
-    first = await ask(gear, {})
+    chosen = {} if algorithm is None else {"Algo": str(algorithm)}
+    first = await ask(gear, {place: chosen for place in gear})
     shown = {place: {k: v for k, v in knobs.items() if not HIDDEN.fullmatch(k)} for place, knobs in first.items()}
-    still = {"BPMSync": "0"}  # otherwise the times follow the beats
+    still = {"BPMSync": "0"} | chosen  # if synchronized, the times follow the beats
 
     async def with_numbers(value) -> dict[tuple, dict[str, str]]:
         asked = {p: {k: value(p, k) if is_number(v) else v for k, v in knobs.items()} for p, knobs in shown.items()}
@@ -189,9 +203,33 @@ async def ask_knobs(ask: Asker, gear: dict[tuple, str]) -> dict[tuple, dict[str,
     for p, knobs in shown.items():
         for k, v in knobs.items():
             kind = _kind(k, v, low[p][k], high[p][k], between[p][k], taken[p].get(k, []))
+            if k.endswith("_ts") and kind == {"low": 0, "high": len(NOTES) - 1, "step": 1}:
+                kind = {"numbered": NOTES}
             if kind is not None:
                 result[p][k] = [v if v in kind.get("choices", [v]) else kind["choices"][0], kind]
     return result
+
+
+async def ask_algorithms(ask: Asker, gear: dict[tuple, str]) -> dict[tuple, dict]:
+    """What the table has for pedals with algorithms: the knobs of all, and those of each."""
+    told: dict[tuple, dict] = {place: {"knobs": {}, "algorithms": {}} for place in gear}
+    for number in range(ALGORITHMS):
+        for place, knobs in (await ask_knobs(ask, gear, number)).items():
+            start = next(key for key in knobs if key.endswith("_X-MODE")).removesuffix("X-MODE")
+            name = start.replace("_", " ").strip().title()
+            own = {key: knob for key, knob in knobs.items() if key.startswith(start)}
+            told[place]["algorithms"][name] = {
+                key.removeprefix(start).removesuffix("_ts").replace("-", "_").lower()
+                + "_note" * key.endswith("_ts"): [key, *knob]
+                for key, knob in own.items()
+            }
+            common = {key: knob for key, knob in knobs.items() if key not in own}
+            names = readable(list(common))
+            told[place]["knobs"] = {names[key]: [key, *knob] for key, knob in common.items()}
+    for entry in told.values():
+        numbers = {"numbered": list(entry["algorithms"])}
+        entry["knobs"] = {"algorithm": ["Algo", "0", numbers]} | entry["knobs"]
+    return told
 
 
 def _candidates(key: str, value: str) -> list[str]:
@@ -203,7 +241,7 @@ def _candidates(key: str, value: str) -> list[str]:
 
 
 def _between(low: float, high: float) -> float:
-    return low + 0.37 * (high - low)
+    return low + 0.3717 * (high - low)  # whole for no usual limits
 
 
 def _kind(key: str, value: str, low: str, high: str, between: str, taken: list[str]) -> dict | None:
@@ -226,6 +264,8 @@ def _kind(key: str, value: str, low: str, high: str, between: str, taken: list[s
     kind = {"low": bottom, "high": top}
     if float(between).is_integer() and abs(float(between) - _between(bottom, top)) > 1e-3 and float(value).is_integer():
         kind["step"] = 1
+        if (bottom, top) == (0, 1):
+            return {"switch": True}
     return kind
 
 
@@ -293,29 +333,27 @@ async def main() -> None:
         await asyncio.sleep(10)
         ask = Asker(project, effect, program_of(await effect.state()))
         for kind, gear in named.items():
-            todo = [n for n in gear if n not in LOCKED and (not arguments.only or arguments.only in n)]
+            todo = [n for n in gear if n not in ALGORITHMIC and (not arguments.only or arguments.only in n)]
             for start in range(0, len(todo), len(CHAIN[kind])):
                 placed = dict(zip(CHAIN[kind], todo[start:]))
-                if kind != "cabinets" or placed[CHAIN[kind][0]] in (*ROTARY, "Vibratone", "Boston Cab Sim"):
+                if kind != "cabinets" or placed[CHAIN[kind][0]] in (*ROTARY, "Vibratone", *FIXED):
                     for place, knobs in (await ask_knobs(ask, {p: gear[n] for p, n in placed.items()})).items():
                         names = readable(list(knobs))
                         table[kind][placed[place]] = {"knobs": {names[k]: [k, *knob] for k, knob in knobs.items()}}
                 print(kind, start + len(placed), "of", len(todo), flush=True)
-    for kind, gear in named.items():
-        for name, guid in gear.items():
-            if not arguments.only:
-                asked = table[kind].get(name, {} if kind == "cabinets" else {"locked": True})
-                table[kind][name] = {"guid": guid.lower()} | asked
+        if not arguments.only or arguments.only in ALGORITHMIC:
+            placed = dict(zip(EFFECT_SLOTS, ALGORITHMIC))
+            for place, told in (await ask_algorithms(ask, {p: named["effects"][n] for p, n in placed.items()})).items():
+                table["effects"][placed[place]] = told
+    if not arguments.only:
+        for kind, gear in named.items():
+            table[kind] = {name: {"guid": guid.lower()} | table[kind].get(name, {}) for name, guid in gear.items()}
     for model in lists["Cabs"]:
         if model["Name"] in table["cabinets"]:
             count, cabinet = cones.get(model["Model"], 1), table["cabinets"][model["Name"]]
             cabinet["cones"] = count
-            cabinet["mics"] = "rotary" if model["Name"] in ROTARY else "free"
-            if model["Name"] in (*LOCKED, "Boston Cab Sim"):
-                cabinet["mics"] = "fixed"
-            if model["Name"] in LOCKED:
-                cabinet["locked"] = True
-            elif model["Name"] not in OWN_SPEAKERS:
+            cabinet["mics"] = "rotary" if model["Name"] in ROTARY else FIXED.get(model["Name"], "free")
+            if model["Name"] not in (*OWN_SPEAKERS, *FIXED):
                 usual: collections.Counter = collections.Counter()
                 for found, times in stock.get(plain(model["Guid"]), {}).items():
                     usual[found[:count]] += times

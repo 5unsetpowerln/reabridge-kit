@@ -11,10 +11,13 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+import numpy as np
 from reabridge import EffectState
 
 from .._settings import Choice, Number, Parameter, Switch, Value, check_choice, describe
+from .impulse import ImpulseResponse, decode, encode
 from .state import EMPTY, plain, program_of, state_with_program
+from .tone_models import ToneModel
 
 _SILENT = -201  # what AmpliTube 5 keeps for no sound, in decibels
 
@@ -36,6 +39,8 @@ def _kind_of(told: dict) -> _Kind:
         return Choice(*told["choices"])
     if "switch" in told:
         return Switch()
+    if "numbered" in told:
+        return _Named({name: str(i) for i, name in enumerate(told["numbered"])})
     if "decibels" in told:
         return _amplitude(told["low"], told["high"])
     return Number(told["low"], told["high"], step=told.get("step"))
@@ -72,16 +77,27 @@ _Kind = Number | Switch | Choice
 class _Gear:
     guid: str
     knobs: dict[str, tuple[str, str, _Kind]]  # by name: what it is kept as, its first value and its kind
-    locked: bool = False  # it can stay, but neither its knobs are known here nor can it be put in
+    algorithms: tuple[dict[str, tuple[str, str, _Kind]], ...] = ()  # the further knobs with each "algorithm"
     cones: int = 0
     speakers: tuple[str, ...] = ()  # those usual in a cabinet, if they can be changed
-    mics: str = ""  # "free" to place, "fixed", or "rotary" for the microphones of a rotating speaker
+    mics: str = ""  # "free" to place, "fixed", "rotary" for those of a rotating speaker, or "none"
+
+
+    def knobs_in(self, element: ET.Element) -> dict[str, tuple[str, str, _Kind]]:
+        """The knobs it has with what element, where it is kept, has chosen."""
+        if not self.algorithms:
+            return self.knobs
+        key, first, kind = self.knobs["algorithm"]
+        return self.knobs | self.algorithms[kind.choices.index(kind.read(element.get(key, first)))]
 
 
 def _gear_of(told: dict) -> _Gear:
-    knobs = {name: (key, first, _kind_of(kind)) for name, (key, first, kind) in told.get("knobs", {}).items()}
-    rest = {key: told[key] for key in ("locked", "cones", "mics") if key in told}
-    return _Gear(told["guid"], knobs, speakers=tuple(told.get("speakers", ())), **rest)
+    def knobs_of(told: dict) -> dict[str, tuple[str, str, _Kind]]:
+        return {name: (key, first, _kind_of(kind)) for name, (key, first, kind) in told.items()}
+
+    rest = {key: told[key] for key in ("cones", "mics") if key in told}
+    knobs, algorithms = knobs_of(told.get("knobs", {})), map(knobs_of, told.get("algorithms", {}).values())
+    return _Gear(told["guid"], knobs, tuple(algorithms), speakers=tuple(told.get("speakers", ())), **rest)
 
 
 _TABLE = json.loads(resources.files(__package__).joinpath("table.json").read_text())
@@ -129,6 +145,8 @@ _HALF_PAN = Number(-1, 1, show=lambda kept: 2 * kept - 1, keep=lambda value: (va
 _WIDTH = Number(0, 100, "%")
 _ROTARY_WIDTH = Number(-100, 100, "%")
 _DISTANCE = Number(0, 1)
+_TONEX = {"amp": "TONEX", "effect": "TONEX Stomp"}
+_IMPULSE = ("CustomIRBufferL", "CustomIRBufferR")
 # Of a microphone that is not kept in the state, as of the cabinets with a rotating speaker.
 _FIRST_MICS = ("Dynamic 57", "Condenser 87")
 
@@ -204,6 +222,8 @@ class Rig:
         rig = cls(program)
         try:
             rig.parameters()
+            for i in range(rig._layout.cabinets):
+                rig.impulse_response(f"cabinet{i + 1}")  # one that is too long would crash REAPER
         except (ValueError, KeyError) as e:
             raise ValueError(f"{path} has what is unknown here: {e}") from None
         return rig
@@ -234,6 +254,10 @@ class Rig:
         element = self._program.find(knob.path)
         element.set(knob.key, knob.kind.write(name, value))
         _update_display(element)
+        if knob.key == "Algo":
+            slot = name.removesuffix("_algorithm")
+            for key, first, _ in self._gear(slot, slots[slot])[1].knobs_in(element).values():
+                element.attrib.setdefault(key, first)
         if name == "layout":
             for place in self._places():
                 self._program.find(place).set("Mute", "0")
@@ -248,8 +272,53 @@ class Rig:
         """The settings whose names begin with start, such as "amp1", "pedal2" or "cabinet1_mic1"."""
         found = [describe(name, knob.kind.read(self._text(knob)), knob.kind) for name, knob in self._knobs().items()]
         for name, slot in self._slots().items():
-            found.append(Parameter(name, self._gear(name, slot)[0], choices=_names(slot.gears)))
+            found.append(Parameter(name, self._gear(name, slot)[0], choices=tuple(slot.gears)))
         return [parameter for parameter in found if parameter.name.startswith(start)]
+
+    def tone_model(self, name: str) -> ToneModel | None:
+        """What the TONEX at a place such as "amp1" plays, without what only the library of TONEX knows of it.
+
+        None if no TONEX is there, or if it has no tone model, with which it has no sound.
+        """
+        slot = self._slot(name)
+        knobs = self._program.find(f"{slot.place}/{slot.inner}")
+        if self._gear(name, slot)[0] not in _TONEX.values() or not knobs.get("ToneModelGUID"):
+            return None
+        return ToneModel(knobs.get("ToneModelName", ""), knobs.get("ToneModelGUID").lower())
+
+    def set_tone_model(self, name: str, model: ToneModel) -> None:
+        """Lets a TONEX play a tone model, and puts one in at a place such as "amp1" or "pedal1" if none is there."""
+        if not isinstance(model, ToneModel):
+            raise TypeError(f"{model!r} is not a ToneModel; ToneModels.open() gives those of TONEX")
+        slot = self._slot(name)
+        if slot.gears is _CABINETS:
+            raise ValueError(f"{name} is a cabinet, and a TONEX goes where an amplifier or a pedal does")
+        self[name] = _TONEX["amp" if slot.gears is _AMPS else "effect"]
+        knobs = self._program.find(f"{slot.place}/{slot.inner}")
+        knobs.set("ToneModelGUID", model.guid)
+        knobs.set("ToneModelName", model.name)
+
+    def impulse_response(self, name: str) -> ImpulseResponse | None:
+        """That of a cabinet, such as "cabinet1". None if it is not "Custom IR", or if it has not been given one."""
+        slot = self._slot(name)
+        knobs = self._program.find(f"{slot.place}/{slot.inner}")
+        if self._gear(name, slot)[0] != "Custom IR" or any(not knobs.get(key) for key in _IMPULSE):
+            return None
+        (left, rate), (right, _) = (decode(knobs.get(key)) for key in _IMPULSE)
+        return ImpulseResponse(knobs.get("CustomIRName", ""), np.column_stack([left, right]), rate)
+
+    def set_impulse_response(self, name: str, new: ImpulseResponse) -> None:
+        """Makes a cabinet "Custom IR" with this impulse response. Its level is cabinet1_volume, first -20 dB."""
+        if not isinstance(new, ImpulseResponse):
+            raise TypeError(f"{new!r} is not an ImpulseResponse; ImpulseResponse.open() reads a file")
+        slot = self._slot(name)
+        if slot.gears is not _CABINETS:
+            raise ValueError(f"{name} is not a cabinet")
+        self[name] = "Custom IR"
+        knobs = self._program.find(f"{slot.place}/{slot.inner}")
+        knobs.set("CustomIRName", new.name)
+        for key, side in zip(_IMPULSE, new.samples.T):
+            knobs.set(key, encode(side, new.rate))
 
     def __repr__(self) -> str:
         amps = ", ".join(repr(self[f"amp{i + 1}"]) for i in range(self._layout.amps))
@@ -297,6 +366,11 @@ class Rig:
             slots |= {f"{start}{i + 1}": _Slot(_EFFECTS, place, f"Stomp{i}", f"Slot{i}") for i in range(count)}
         return slots
 
+    def _slot(self, name: str) -> _Slot:
+        if (slot := self._slots().get(name)) is None:
+            raise KeyError(f"AmpliTube 5 has no place {name!r} for gear with this layout")
+        return slot
+
     def _knob(self, name: str) -> _Knob:
         try:
             return self._knobs()[name]
@@ -314,7 +388,7 @@ class Rig:
             inner = f"{slot.place}/{slot.inner}"
             if gear.guid != EMPTY:
                 knobs[f"{name}_on"] = _Knob(_ON, inner if slot.gears is _EFFECTS else slot.place, "Bypass")
-            for knob, (key, first, kind) in gear.knobs.items():
+            for knob, (key, first, kind) in gear.knobs_in(self._program.find(inner)).items():
                 knobs[f"{name}_{knob}"] = _Knob(kind, inner, key, first)
             if slot.gears is _CABINETS:
                 knobs |= self._cabinet_knobs(name, slot, gear)
@@ -326,9 +400,11 @@ class Rig:
             f"{name}_speaker{i + 1}": _Knob(_SPEAKER, slot.place, f"SpeakerModel{i}", _SPEAKERS[speaker])
             for i, speaker in enumerate(gear.speakers)
         }
+        knobs |= _channel(name, f"Cab{number}_Bus", ("Pan", _HALF_PAN))
+        if gear.mics == "none":
+            return knobs
         knobs[f"{name}_room"] = _Knob(Choice(*_ROOMS), inner, "RoomType", _ROOMS[0])
         knobs[f"{name}_room_mic"] = _Knob(Choice(*_ROOM_MICS), inner, "RoomMicType", _ROOM_MICS[0])
-        knobs |= _channel(name, f"Cab{number}_Bus", ("Pan", _HALF_PAN))
         knobs |= _channel(f"{name}_room", f"Cab{number}_Room", ("Width", _WIDTH))
         if gear.mics == "rotary":
             for part in ("Horn", "Drum"):
@@ -361,16 +437,18 @@ class Rig:
     def _set_gear(self, name: str, slot: _Slot, value: Value) -> None:
         if value == self._gear(name, slot)[0]:
             return
-        check_choice(name, value, _names(slot.gears))
+        check_choice(name, value, tuple(slot.gears))
         gear, place = slot.gears[value], self._program.find(slot.place)
         place.set(slot.key, gear.guid)
         knobs = place.find(slot.inner)
-        firsts = {key: first for key, first, _ in gear.knobs.values()}
+        firsts = {key: first for key, first, _ in gear.knobs_in(ET.Element("first")).values()}
         if slot.gears is not _CABINETS:
             knobs.attrib.clear()
             knobs.attrib.update(firsts)
             return
         # The microphones and the room stay, as when a cabinet is replaced in the window.
+        for key in _IMPULSE:
+            knobs.attrib.pop(key, None)
         knobs.attrib.update(firsts)
         for i, speaker in enumerate(gear.speakers):
             place.set(f"SpeakerModel{i}", _SPEAKERS[speaker])
@@ -384,10 +462,6 @@ def _update_display(amp: ET.Element) -> None:
     shown = {"Middle": "Mid"}.get(name := amp.get("DataParam_MarshallJMP1", "Gain"), name)
     if (value := amp.get(f"{shown}_MarshallJMP1")) is not None:
         amp.set(f"DataValue{21 if shown in ('Gain', 'Volume') else 13}_MarshallJMP1", value)
-
-
-def _names(gears: dict[str, _Gear]) -> tuple[str, ...]:
-    return tuple(name for name, gear in gears.items() if not gear.locked)
 
 
 def _check(program: ET.Element, path: str) -> None:

@@ -1,14 +1,19 @@
 """The rig of an AmpliTube 5, with states made as it makes them."""
 
+import asyncio
+import contextlib
 import math
+import sqlite3
 import struct
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import pytest
-from reabridge import EffectState
+import soundfile
+from reabridge import EffectState, Error
 
 from reabridge_kit._juce import Node
-from reabridge_kit.amplitube import Rig, rig_of, state_with
+from reabridge_kit.amplitube import ImpulseResponse, Rig, ToneModel, ToneModels, edit_rig, rig_of, state_with
 from reabridge_kit.amplitube.rig import _AMPS, _CABINETS, _EFFECTS, _SOUND, _SPEAKERS, meaning
 from reabridge_kit.amplitube.state import EMPTY, plain
 
@@ -83,21 +88,18 @@ def test_another_plug_in_is_refused():
         rig_of(state(name="VST3: AmpliTube 4 (IK Multimedia)"))
 
 
-def test_every_gear_can_be_put_in_unless_it_is_locked(rig):
+def test_every_gear_can_be_put_in(rig):
     for slot, gears in (("amp1", _AMPS), ("pedal2", _EFFECTS), ("cabinet1", _CABINETS)):
-        for name, gear in gears.items():
-            if gear.locked:
-                with pytest.raises(ValueError, match="is one of"):
-                    rig[slot] = name
-            else:
-                rig[slot] = name
-                assert rig[slot] == name
+        for name in gears:
+            rig[slot] = name
+            assert rig[slot] == name
 
 
 def test_all_knobs_take_their_first_value_and_their_limits():
     for gears in (_AMPS, _EFFECTS, _CABINETS):
         for gear in gears.values():
-            for name, (_, first, kind) in gear.knobs.items():
+            knobs = [knob for some in (gear.knobs, *gear.algorithms) for knob in some.items()]
+            for name, (_, first, kind) in knobs:
                 ends = (kind.low, kind.high) if hasattr(kind, "low") else getattr(kind, "choices", (True, False))
                 for value in (kind.read(first), *ends):
                     assert kind.read(kind.write(name, value)) == pytest.approx(value, abs=1e-3)
@@ -174,15 +176,129 @@ def test_what_amplitube_does_not_have_is_refused(rig, name, value, error):
         rig[name] = value
 
 
-def test_locked_gear_stays_but_shows_no_knobs():
-    root = program()
-    root.find("StompA1").set("Stomp0", _EFFECTS["X-DRIVE"].guid.upper())
-    root.find("StompA1/Slot0").attrib.update(Bypass="0", MODERN_DRIVE="5")
-    rig = rig_of(state(root=root))
-    assert rig["pedal1"] == "X-DRIVE"
-    assert [p.name for p in rig.parameters("pedal1")] == ["pedal1_on", "pedal1"]
-    rig["pedal1_on"] = False
-    assert rig._program.find("StompA1/Slot0").attrib == {"Bypass": "1", "MODERN_DRIVE": "5"}
+def test_an_algorithm_brings_its_own_knobs(rig):
+    rig["pedal1"] = "X-TIME"
+    assert (rig["pedal1_algorithm"], rig["pedal1_time"]) == ("Vtg Tape", 500)
+    rig["pedal1_algorithm"] = "Harm"
+    rig["pedal1_bpm_sync"] = True
+    rig["pedal1_time_2_note"] = "1/8d"
+    rig["pedal1_key"] = 3
+    kept = rig._program.find("StompA1/Slot0")
+    assert [kept.get(key) for key in ("Algo", "BPMSync", "HARM_TIME_2_ts", "HARM_KEY")] == ["12", "1", "7", "3"]
+    rig["pedal1_algorithm"] = "Pattern"
+    assert "pedal1_key" not in rig and rig["pedal1_eq_freq"] == 500
+    with pytest.raises(ValueError, match="pedal1_algorithm is one of 'Vtg Tape'"):
+        rig["pedal1_algorithm"] = "16"
+
+
+def test_an_algorithm_that_would_crash_reaper_is_refused(tmp_path):
+    root = program(tag="Preset")
+    root.find("StompA1").set("Stomp0", _EFFECTS["X-DRIVE"].guid)
+    root.find("StompA1/Slot0").set("Algo", "16")
+    (tmp_path / "a.at5p").write_bytes(ET.tostring(root))
+    with pytest.raises(ValueError, match="unknown here"):
+        Rig.open(tmp_path / "a.at5p")
+
+
+CLEAN = ToneModel("Clean", "00f59626-d17a-7685-8b28-bf5c634f1ae1")
+
+
+def test_a_tonex_plays_a_tone_model(rig):
+    assert rig.tone_model("amp1") is None
+    rig.set_tone_model("amp1", CLEAN)
+    rig.set_tone_model("pedal1", CLEAN)
+    assert (rig["amp1"], rig["pedal1"], rig.tone_model("amp1")) == ("TONEX", "TONEX Stomp", CLEAN)
+    rig["amp1_gain"] = 7
+    rig.set_tone_model("amp1", ToneModel("Dirty", "002df401-c8fb-7ccb-fef1-cddb7b32c18c"))
+    assert (rig["amp1_gain"], rig.tone_model("amp1").name) == (7, "Dirty")
+    with pytest.raises(ValueError, match="is a cabinet"):
+        rig.set_tone_model("cabinet1", CLEAN)
+    with pytest.raises(KeyError, match="no place 'amp2'"):
+        rig.set_tone_model("amp2", CLEAN)
+    with pytest.raises(TypeError, match="not a ToneModel"):
+        rig.set_tone_model("amp1", "Clean")
+
+
+def test_tone_models_are_found_in_the_library(tmp_path):
+    with contextlib.closing(sqlite3.connect(tmp_path / "Library2.db")) as library:
+        names = "Tag_ModelName, GUID, Tag_ModelCategory, Tag_AmpName, Tag_StompName, Tag_CabName, Tag_Description"
+        library.execute(f"CREATE TABLE ToneModels ({names})")
+        rows = [("Same", "a", "DRIVE", "Orange OR120", None, "", ""), ("Same", "b", "CLEAN", "Fender Twin", "", "", "")]
+        library.executemany("INSERT INTO ToneModels VALUES (?, ?, ?, ?, ?, ?, ?)", [*rows, ("One", "c", *[""] * 5)])
+        library.commit()
+    models = ToneModels.open(tmp_path)
+    assert (len(models), models["One"].guid, models["b"].amp) == (3, "c", "Fender Twin")
+    assert [model.guid for model in models.search("clean", "TWIN")] == ["b"]
+    with pytest.raises(KeyError, match="2 tone models"):
+        models["Same"]
+    with pytest.raises(KeyError, match="no tone model 'Two'"):
+        models["Two"]
+    assert [path.name for path in tmp_path.iterdir()] == ["Library2.db"]
+
+
+class FakeAmpliTube:
+    """An effect and its project at once, which takes only some tone models."""
+
+    def __init__(self, takes):
+        self.takes, self.history = takes, [state()]
+
+    async def state(self):
+        return self.history[-1]
+
+    @contextlib.asynccontextmanager
+    async def edit(self, name):
+        self.name = name
+        yield self
+
+    def set_state(self, effect, new):
+        rig = rig_of(new)
+        if rig.tone_model("amp1") not in self.takes:
+            rig._program.find("AmpA/Amp").attrib.update(ToneModelGUID="", ToneModelName="")
+        self.history.append(state_with(new, rig))
+
+    async def undo(self):
+        self.history.pop()
+        return self.name
+
+
+@pytest.mark.parametrize("takes", [[CLEAN], []])
+def test_a_tone_model_amplitube_cannot_play_is_taken_back(takes):
+    async def change(fake):
+        async with edit_rig(fake, fake, "clean") as rig:
+            rig.set_tone_model("amp1", CLEAN)
+
+    fake = FakeAmpliTube(takes)
+    if takes:
+        asyncio.run(change(fake))
+        assert rig_of(fake.history[-1]).tone_model("amp1") == CLEAN
+    else:
+        with pytest.raises(Error, match="cannot play the tone model 'Clean'"):
+            asyncio.run(change(fake))
+        assert len(fake.history) == 1
+
+
+def test_an_impulse_response_makes_a_cabinet(rig, tmp_path):
+    assert rig.impulse_response("cabinet1") is None
+    sides = np.random.default_rng(1).normal(size=(3000, 2)) * 0.1
+    soundfile.write(tmp_path / "room.wav", sides, 44100, subtype="FLOAT")
+    rig.set_impulse_response("cabinet1", ImpulseResponse.open(tmp_path / "room.wav"))
+    kept = rig.impulse_response("cabinet1")
+    assert (rig["cabinet1"], kept.name, kept.rate, kept.samples.shape) == ("Custom IR", "room", 44100, (2048, 2))
+    assert kept.samples[:1792] == pytest.approx(sides[:1792], abs=1e-6)
+    assert abs(kept.samples[-1]).max() < 1e-6
+    rig["cabinet1_hi_pass"] = 80
+    assert "cabinet1_level" in rig and "cabinet1_mic1_level" not in rig and "cabinet1_room" not in rig
+    rig["cabinet1"] = "4x12 Brit 8000"
+    assert rig.impulse_response("cabinet1") is None
+
+
+def test_an_impulse_response_is_checked(tmp_path):
+    soundfile.write(tmp_path / "a.wav", np.ones(1000) * 0.5, 96000, subtype="FLOAT")
+    low = ImpulseResponse.open(tmp_path / "a.wav")
+    assert (low.rate, low.samples.shape) == (48000, (500, 2))
+    for samples in (np.zeros(2049), np.zeros(0), np.zeros((5, 3)), np.array([np.nan])):
+        with pytest.raises(ValueError, match="an impulse response"):
+            ImpulseResponse("a", samples, 44100)
 
 
 def test_a_preset_replaces_the_sound_only(rig, tmp_path):

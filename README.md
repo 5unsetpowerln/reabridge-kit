@@ -250,12 +250,53 @@ The block is one step of the undo history. The gear has the names of AmpliTube 5
   `Rig.open(path)` reads one without REAPER. Presets of older versions (`.at4p`, and some of the `.at5p`) are refused.
 - `read_rig(effect)` gives the rig without changing anything.
 
-**The first seconds of `project.render()` lack the sound of the microphones.** AmpliTube 5 prepares a cabinet for some
-seconds after the project is opened, and REAPER does not wait for it. With one instance about four seconds of music were
-almost silent. Nothing is missing when you render in the REAPER the project is open in.
+A TONEX plays the tone models in the library of TONEX, which has to be installed:
 
-The four X-GEAR pedals, TONEX and cabinets of your own (`Custom IR`) stay as they are when a preset has them, but cannot
-be put in or set here. The tuner, the noise gate at the input, MIDI assignments and saving `.at5p` files are not covered.
+```python
+from reabridge_kit.amplitube import ToneModels
+
+models = ToneModels.open("C:/Users/me/Documents/IK Multimedia/TONEX")  # on the machine this program runs on
+for model in models.search("clean", "fender"):
+    print(model.name, model.category, model.amp, model.cabinet)
+
+async with edit_rig(project, effect, "a tone model") as rig:
+    rig.set_tone_model("amp1", models["Portable Clean V2"])  # puts in a TONEX, or at a pedal a TONEX Stomp
+    rig["amp1_gain"] = 6
+    rig["cabinet1_on"] = False  # most tone models have a cabinet in them
+```
+
+Tone models added later are found when the library is opened again. AmpliTube 5 cannot play every one that TONEX has: of
+1975 it refused 276, all of the second version, and nothing in the library tells which. `edit_rig` then raises an error
+and takes the change back. `amp1_cab_vir` chooses between the cabinet in the tone model (`Cab`) and `amp1_cab_model`
+(`VIR`), which is heard only with tone models without a cabinet. A TONEX without a tone model is silent.
+
+The four X-GEAR pedals have 16 algorithms each, with knobs of their own:
+
+```python
+rig["pedal1"] = "X-TIME"
+rig["pedal1_algorithm"] = "Ping Pong"  # rig.parameters("pedal1") tells all of them, and the knobs of this one
+rig["pedal1_bpm_sync"] = True
+rig["pedal1_time_note"] = "1/8d"  # dotted; 1/8t is a triplet
+```
+
+An impulse response of your own is a cabinet too:
+
+```python
+from reabridge_kit.amplitube import ImpulseResponse
+
+rig.set_impulse_response("cabinet1", ImpulseResponse.open("my cabinet.wav"))
+rig["cabinet1_volume"] = -6  # it begins at -20 decibels
+```
+
+AmpliTube 5 takes 2048 samples of it, about 43 milliseconds. A longer one is faded out there.
+
+**The first seconds of `project.render()` are not right.** AmpliTube 5 prepares a cabinet and a tone model for some
+seconds after the project is opened, and REAPER does not wait for it. With one instance about four seconds of music
+lacked the sound of the microphones, and the first three were silent with a TONEX. Nothing is missing when you render in
+the REAPER the project is open in, some seconds after the last change.
+
+Not covered yet are the tuner, the noise gate at the input, MIDI assignments (with the ends of an expression pedal of the
+X-GEAR pedals) and saving `.at5p` files.
 
 `table.json` holds the gear with its knobs, as AmpliTube 5 told them. Make it again with `tools/amplitube_table.py`.
 
