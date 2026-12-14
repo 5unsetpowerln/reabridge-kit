@@ -240,6 +240,10 @@ def test_loading_a_delay_knows_its_other_names(tmp_path):
     guitar.load(write(tmp_path / "a.fxechostate", file))
     names = ("delay1_high_cut", "delay2_high_cut_on", "delay3_low_cut", "delay4_low_cut_on", "delay5_volume")
     assert [guitar[name] for name in names] == [3000, True, 150, True, -6]
+    guitar.save(tmp_path / "b.fxechostate")  # with the names that the window reads
+    kept = {e.get("Name"): e.get("Value") for e in ElementTree.parse(tmp_path / "b.fxechostate").iter("Parameter")}
+    assert kept["FX-Delay-Highcut-Freq1"] == "3000.0" and kept["FX-Delay-LowcutFreq3"] == "150.0"
+    assert "FX-Delay-Highcut1" not in kept
 
 
 def test_loading_brings_numbers_into_the_range_of_their_knobs(tmp_path):

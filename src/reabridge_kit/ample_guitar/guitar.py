@@ -580,7 +580,8 @@ class Guitar:
 
         The window lists what is in the folders of Documents/Ample Sound: AGSC/Presets4 for .agscstate, AMP/Guitar for
         .gamp, FX/Compressor, FX/EQ, FX/Echo and FX/Reverb for the effects, and Chord Banks for .chords. The riff and
-        the patterns have a save() of their own.
+        the patterns have a save() of their own. The window does not take the high_frequency of a "Band Pass" from an
+        .fxeqstate.
         """
         path = Path(path)
         tag, start = self._file(path)
@@ -602,8 +603,6 @@ class Guitar:
                     kept = ElementTree.SubElement(element, "Parameter", parameter.attrib)
                     if tag != "amp":
                         kept.attrib.pop("Index", None)
-                    if start == "FX-Delay-":
-                        kept.set("Name", _delay_name_in_file(name))
         element.attrib |= {"Author": author, "Category": category, "Rating": "0"}
         write_xml(path, path.suffix.lower(), element)
 
@@ -780,19 +779,11 @@ class Guitar:
 
 
 def _delay_name(name: str) -> str:
-    """The name in the state of a Parameter in an .fxechostate."""
+    """The name in the state of a Parameter in an .fxechostate. Old files have others, which the window passes over."""
     if match := re.fullmatch(r"FX-Delay-(Highcut|Lowcut)( Enable)?(\d)", name):
         cut, enable, n = match.groups()
         return f"FX-Delay-{cut}{'-' if int(n) < 3 else ''}{'Enabled' if enable else 'Freq'}{n}"
     return name.replace("Volume Gain", "VolumeGain")
-
-
-def _delay_name_in_file(name: str) -> str:
-    """The name in an .fxechostate of a Parameter in the state."""
-    if match := re.fullmatch(r"FX-Delay-(Highcut|Lowcut)-?(Enabled|Freq)(\d)", name):
-        cut, what, n = match.groups()
-        return f"FX-Delay-{cut}{' Enable' if what == 'Enabled' else ''}{n}"
-    return name.replace("VolumeGain", "Volume Gain")
 
 
 _HEADER = 16
