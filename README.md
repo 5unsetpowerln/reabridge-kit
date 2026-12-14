@@ -386,7 +386,22 @@ async with edit_guitar(project, synth, "a strum pattern") as guitar:
     guitar.patterns[1] = Pattern("Mine", [Stroke("Down", 1, 4), Stroke("Up", 7, 2, velocity=80), Stroke("Mute 1", 9)])
 ```
 
+A pattern starts again after 16 cells in 4/4, 12 in 3/4, 6/8 and 4/4Tri, 9 in 3/4Tri and 8 in 2/4.
 `Pattern.load(path)` and `pattern.save(path)` are for the `.strumseq` files in `Strum Patterns`.
+
+To have the strokes where each can be changed, put the pattern into a riff, with a chord for each part:
+
+```python
+from reabridge_kit.ample_guitar import Chord, Pattern, Riff
+
+pattern = Pattern.load(folder / "Strum Patterns/060-16-44-Pop01.strumseq")
+riff = Riff("Verse", measures=4)
+for bar, (root, type) in enumerate([("A", "min"), ("F", "Maj"), ("C", "Maj"), ("G", "Maj")]):
+    riff.add_pattern(pattern, Chord(root, type), start=4 * bar)     # in beats
+```
+
+It sounds as the strummer does, where soft strokes have fewer strings. `Chord("A", "min", position=2).fingering` tells the
+frets of a chord, for strums of your own.
 
 **Samples.** What the sample editor changes is kept in a file for each choice of `pickups`, and a guitar uses the one that
 `sample_file` names, by its path on the machine REAPER runs on:

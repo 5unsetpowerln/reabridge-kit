@@ -233,7 +233,8 @@ def test_loading_an_amplifier_changes_nothing_else(tmp_path):
 
 
 def test_loading_a_delay_knows_its_other_names(tmp_path):
-    values = {"Highcut1": "3000.0", "Highcut Enable2": "1.0", "Lowcut3": "150.0", "Lowcut Enable4": "1", "Volume Gain5": "-6"}
+    values = {"Highcut1": "3000.0", "Highcut Enable2": "1.0", "Lowcut3": "150.0"}
+    values |= {"Lowcut Enable4": "1", "Volume Gain5": "-6"}
     file = part("Delay", **{f"FX-Delay-{name}": value for name, value in values.items()})
     guitar = guitar_of(state())
     guitar.load(write(tmp_path / "a.fxechostate", file))
@@ -385,6 +386,56 @@ def test_a_riff_that_cannot_be_read_leaves_the_rest_to_change():
     assert after(guitar, state(root))["capo"] == 2
     with pytest.raises(ValueError):
         _ = guitar.riff
+
+
+def test_a_pattern_becomes_strums_of_a_chord():
+    riff = Riff(measures=3)
+    strokes = [Stroke("Down", 1, 4, 127), Stroke("Damped Up", 5, 2, 50), Stroke("Mute 1", 7)]
+    pattern = Pattern(strokes=[*strokes, Stroke("String 5", 9, 1, 80)])
+    riff.add_pattern(pattern, Chord("A", "min"), 4, times=2, strum_time=20)
+    assert pattern.beats == 4
+    assert [(s.start, s.length, s.stroke, s.articulation) for s in riff.strums[:3]] == [
+        (4, 1, "Down", "Sustain"),
+        (5, 0.5, "Up", "Palm Mute"),
+        (5.5, 0.25, "Mute 1", "Sustain"),
+    ]
+    assert [s.frets for s in riff.strums[:3]] == [(None, 0, 2, 2, 1, 0), (None, None, None, 2, 1, 0), None]
+    assert riff.strums[0].chord == ("A", "min", 1) and riff.strums[0].time == 20
+    assert riff.notes == [RiffNote(5, 0, 6, 2, 80), RiffNote(5, 0, 10, 2, 80)]  # until it is strummed again
+    assert len(riff.strums) == 6
+    root = sound()
+    guitar = guitar_of(state(root))
+    guitar.riff = riff
+    assert after(guitar, state(root)).riff.strums == riff.strums
+
+
+def test_the_measure_of_a_pattern_tells_when_it_starts_again():
+    for signature, quantize, beats in (("4/4", "1/8", 8), ("6/8", "1/16", 3), ("3/4Tri", "1/16", 1.5)):
+        assert Pattern(time_signature=signature, quantize=quantize).beats == pytest.approx(beats)
+    riff = Riff()
+    riff.add_pattern(Pattern(strokes=[Stroke("Down", 12), Stroke("Down", 13)], time_signature="6/8"), Chord("E", "min"))
+    assert [s.start for s in riff.strums] == [2.75]
+
+
+@pytest.mark.parametrize(
+    ("kind", "velocity", "strings"),
+    [("Down", 40, "65 4"), ("Down", 70, "65 4 3"), ("Up", 20, "4 3 2"), ("Up", 40, "3 2 1"), ("Up", 90, "4 3 2 1")]
+    + [("Down High", 40, "4 3 2"), ("Down High", 80, "5 4 3 2"), ("Down High", 100, "4 3 2 1"), ("Up", 96, "654321")],
+)
+def test_soft_strokes_have_fewer_strings(kind, velocity, strings):
+    riff = Riff()
+    riff.add_pattern(Pattern(strokes=[Stroke(kind, 1, 1, velocity)]), Chord("F", "Maj"))
+    (strum,) = riff.strums
+    assert "".join(str(6 - n) for n, fret in enumerate(strum.frets) if fret is not None) == strings.replace(" ", "")
+
+
+def test_chords_tell_their_frets():
+    assert Chord("A", "min").fingering == (None, 0, 2, 2, 1, 0)
+    assert Chord("A", "min", position=2).fingering == (5, 7, 7, 5, 5, 5)
+    assert Chord("D", "User", (None, None, 0, 2, 3, 2)).fingering == (None, None, 0, 2, 3, 2)
+    for chord in (Chord("H", "min"), Chord("A", "m7add11"), Chord("A", "min", position=4)):
+        with pytest.raises(ValueError):
+            _ = chord.fingering
 
 
 def test_what_is_after_the_last_bar_of_a_file_is_left_out(tmp_path):

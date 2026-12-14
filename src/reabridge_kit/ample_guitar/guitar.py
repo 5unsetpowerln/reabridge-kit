@@ -14,18 +14,8 @@ from reabridge import EffectState
 
 from .._settings import Number, Parameter, Value, check_choice, check_number, check_switch, describe
 from .files import read_xml, write_xml
-from .riff import (
-    CATEGORIES,
-    CHORD_TYPES,
-    ROOTS,
-    Pattern,
-    Riff,
-    check_frets,
-    element_of_pattern,
-    element_of_riff,
-    pattern_of,
-    riff_of,
-)
+from .chords import CHORD_TYPES, ROOTS, Chord, check_frets
+from .riff import CATEGORIES, Pattern, Riff, element_of_pattern, element_of_riff, pattern_of, riff_of
 
 
 class _Switch:
@@ -61,7 +51,7 @@ class _Named:
 
 
 class _Numbered(_Named):
-    """One of some names, kept as its place among them. Ample Guitar SC can end REAPER when it is given another place."""
+    """One of some names, kept as its place among them. Ample Guitar SC can end REAPER when given another place."""
 
     def __init__(self, *names: str, first: int = 0) -> None:
         super().__init__({name: str(i) for i, name in enumerate(names, first)})
@@ -421,20 +411,6 @@ _FILES = {
 }
 
 
-@dataclass(frozen=True)
-class Chord:
-    """One of the 24 chords that the strummer plays.
-
-    Ample Guitar SC fingers a chord in one of three positions along the neck, unless it has frets: those of the 6th
-    string to the 1st, where None is a string that is not played. Those without a type of chord have the type "User".
-    """
-
-    root: str
-    type: str
-    frets: tuple[int | None, ...] | None = None
-    position: int = 1
-
-
 class Guitar:
     """The whole sound of an Ample Guitar SC. Its settings are read and changed by name:
 
@@ -747,7 +723,7 @@ class Guitar:
             raise ValueError("it has no settings")
 
     def _take_child(self, new: ElementTree.Element) -> None:
-        """Puts an element in the place of the one of the same kind and number, which keeps the folder of this machine."""
+        """Puts an element in the place of the one of the same kind and number, and keeps the folder of this machine."""
         old = next(e for e in self._root if e.tag == new.tag and e.get("ID") == new.get("ID"))
         for name in ("Path", "Name"):
             if name in old.attrib and (name == "Path" or name not in new.attrib):

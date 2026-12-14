@@ -1,7 +1,7 @@
 """The files of Ample Guitar SC, which it keeps in Documents/Ample Sound.
 
-Their paths are those of the machine this program runs on. The ones that Ample Guitar SC itself opens, a tab and a file of
-the sample editor, have to be given to it as the machine REAPER runs on calls them.
+Their paths are those of the machine this program runs on. The ones that Ample Guitar SC itself opens, a tab and a
+file of the sample editor, have to be given to it as the machine REAPER runs on calls them.
 """
 
 from __future__ import annotations

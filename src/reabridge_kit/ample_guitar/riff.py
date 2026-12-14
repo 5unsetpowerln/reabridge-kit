@@ -9,15 +9,9 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from .._settings import check_choice, check_number, check_switch
+from .chords import CHORD_TYPES, FRETS, ROOTS, Chord, Frets, check_frets
 from .files import read_xml, write_xml
 
-ROOTS = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-CHORD_TYPES = (
-    "Maj", "min", "7", "M7", "m7", "sus2", "sus4", "6", "5", "oct", "aug", "dim", "madd11", "sus2add11", "add9",
-    "add9add11", "madd9add11", "6add11", "madd9", "m9", "add11", "m7add11", "M9", "M7b5", "M7add#11", "M7add13", "7#9",
-    "7b5", "7b9", "7sus2", "7sus4", "9", "m11", "7add13", "dim7", "m6", "m7b5", "mM7", "aug7", "7add11", "6/9", "User",
-)  # fmt: skip
-FRETS = 22
 OPEN_STRINGS = (64, 59, 55, 50, 45, 40)  # the notes of the 1st string to the 6th
 CATEGORIES = (
     "Pop", "Rock", "Metal", "Folk", "Funk", "Jazz", "Blues", "Country", "Reggae", "Alternative", "R&B", "Classical",
@@ -71,15 +65,12 @@ _STRUM_CHORD_TYPES = (*CHORD_TYPES, "13", "m11real")
 _SLOTS = (0, 1, 3, 4)  # of the curves in the window
 _SHOWN = (_BEND, 1, 64, 7)
 
-Frets = tuple[int | None, ...]
-
-
 @dataclass(frozen=True)
 class RiffNote:
     """A note on a string, from start for length, in beats of the riff.
 
-    A "Natural Harmonic" sounds an octave above its fret. legato leads into the next note on the same string, and is heard
-    only if this note lasts until after that one has started.
+    A "Natural Harmonic" sounds an octave above its fret. legato leads into the next note on the same string, and is
+    heard only if this note lasts until after that one has started.
     """
 
     string: int
@@ -213,6 +204,53 @@ class Riff:
         """How long all its bars are."""
         return self.measures * _bar(self.time_signature)
 
+    def add_pattern(
+        self, pattern: Pattern, chord: Chord, start: float = 0, *, times: int = 1, strum_time: int = 29
+    ) -> None:
+        """Strums a chord as the strummer does with this pattern, one round after the other.
+
+        riff.add_pattern(guitar.patterns[1], Chord("A", "min"), start=0, times=2)
+
+        A round is as long as pattern.beats. The softer a stroke is, the fewer strings it has. A single string rings
+        until it is played again.
+        """
+        frets, cell = chord.fingering, _cell(pattern)
+        check_number("times", times, 1, 1024, step=1)
+        name = None if chord.type == "User" else (chord.root, chord.type, 4 if chord.frets else chord.position)
+        strokes = [
+            (start + round_ * pattern.beats + (stroke.cell - 1) * cell, stroke)
+            for round_ in range(int(times))
+            for stroke in sorted(_of(pattern.strokes, Stroke), key=lambda stroke: stroke.cell)
+            if stroke.cell <= _ROUNDS[pattern.time_signature]  # the strummer does not get further either
+        ]
+        ends = dict.fromkeys(range(1, 7), start + times * pattern.beats)  # when the string is played again
+        for at, stroke in reversed(strokes):
+            check_choice("the kind of a stroke", stroke.kind, list(_STROKE_NOTES))
+            velocity = max(stroke.velocity, 1)
+            played: Frets | None = None
+            if stroke.kind.startswith("String"):
+                string = int(stroke.kind[-1])
+                if (fret := frets[6 - string]) is not None and ends[string] > at:
+                    self.notes.append(RiffNote(string, fret, at, ends[string] - at, velocity))
+                    ends[string] = at
+                continue
+            how = {"stroke": stroke.kind}
+            if not stroke.kind.startswith("Mute"):
+                way = stroke.kind.removeprefix("Damped ")
+                played = _strummed(frets, way, velocity)
+                how = {
+                    "stroke": "Up" if way == "Up" else "Down",
+                    "time": strum_time,
+                    "articulation": "Sustain" if way == stroke.kind else "Palm Mute",
+                    "chord": name,
+                }
+            self.strums.append(RiffStrum(at, stroke.cells * cell, played, velocity=velocity, rings=True, **how))
+            for string in ends:
+                if played is None or played[6 - string] is not None:
+                    ends[string] = at
+        self.notes.sort(key=lambda note: note.start)
+        self.strums.sort(key=lambda strum: strum.start)
+
 
 # The 14 ways to strum, by their notes
 _STROKE_NOTES = {
@@ -233,7 +271,9 @@ _STROKE_NOTES = {
 }
 _STROKE_NAMES = {note: name for name, note in _STROKE_NOTES.items()}
 _CELLS = 16
-_PATTERN_SIGNATURES = ("2/4", "3/4", "4/4", "6/8", "4/4Tri", "3/4Tri")
+# The cells until a pattern starts again
+_ROUNDS = {"2/4": 8, "3/4": 12, "4/4": 16, "6/8": 12, "4/4Tri": 12, "3/4Tri": 9}
+_PATTERN_SIGNATURES = tuple(_ROUNDS)
 _PATTERN_QUANTIZES = ("1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "1/1")
 
 
@@ -249,7 +289,10 @@ class Stroke:
 
 @dataclass
 class Pattern:
-    """A strum pattern: strokes in up to 16 cells, each as long as quantize."""
+    """A strum pattern: strokes in up to 16 cells, each as long as quantize, or two thirds of it in 4/4Tri and 3/4Tri.
+
+    It starts again after 8 cells in 2/4, 9 in 3/4Tri, 12 in 3/4, 6/8 and 4/4Tri, and 16 in 4/4.
+    """
 
     name: str = "Pattern"
     strokes: list[Stroke] = field(default_factory=list)
@@ -267,6 +310,32 @@ class Pattern:
     def save(self, path: str | os.PathLike[str]) -> None:
         """Writes a .strumseq file, which the window lists if it is in Documents/Ample Sound/Strum Patterns."""
         write_xml(path, ".strumseq", element_of_pattern(self))
+
+    @property
+    def beats(self) -> float:
+        """How long it is until it starts again, in quarter notes."""
+        return _ROUNDS[self.time_signature] * _cell(self)
+
+
+def _cell(pattern: Pattern) -> float:
+    """How long a cell is, in beats."""
+    check_choice("the time signature of a pattern", pattern.time_signature, _PATTERN_SIGNATURES)
+    check_choice("the quantize of a pattern", pattern.quantize, _PATTERN_QUANTIZES)
+    return 4 / int(pattern.quantize.split("/")[1]) * (2 / 3 if pattern.time_signature.endswith("Tri") else 1)
+
+
+def _strummed(frets: Frets, way: str, velocity: int) -> Frets:
+    """The strings that the strummer plays of a chord: "Down" begins with the low ones, the other ways with the high."""
+    held = [place for place, fret in enumerate(frets) if fret is not None]
+    level = 3 if velocity >= 96 else 2 if velocity >= 64 else 1 if velocity >= 32 else 0
+    if len(held) > 2:
+        if way == "Down":
+            held = held[: (3, 3, 4, 6)[level]]
+        elif way == "Up":
+            held = (held[:-1][-3:], held[-3:], held[-4:], held)[level]
+        else:
+            held = (held[:-1][-3:], held[:-1][-3:], held[:-1][-4:], held[-4:])[level]
+    return tuple(fret if place in held else None for place, fret in enumerate(frets))
 
 
 # Riffs as XML
@@ -699,11 +768,3 @@ def _add_frets(element: ElementTree.Element, frets: Frets) -> None:
     check_frets(frets)
     for string, fret in zip(range(6, 0, -1), frets):
         ElementTree.SubElement(element, "String", ID=str(string), Fret=str(-1 if fret is None else int(fret)))
-
-
-def check_frets(frets: Sequence[int | None]) -> None:
-    if len(frets) != 6:
-        raise ValueError(f"a chord has 6 frets, not {len(frets)}")
-    for fret in frets:
-        if fret is not None:
-            check_number("a fret", fret, 0, FRETS, step=1)
